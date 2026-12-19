@@ -13,6 +13,7 @@ const UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT
 const DIRS = [UP, LEFT, DOWN, RIGHT];
 const EXTRA_LIFE_EVERY = 10000;
 const MAX_APPLES = 3;
+const MAGNET_TIME = 6, MAGNET_REACH = 3.3, FLIGHT_TIME = 0.35;   // seconds of pull, reach in tiles, seconds a berry flies
 const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
 const CAUGHT_PACE = 2.5 / CAUGHT_TIME;                 // the catch is drawn on a 2.5 s timeline, played at this speed
 const SUN_LIFE = 7, SUN_RUSH = 5, SUN_BOOST = 1.6;   // seconds in bloom, seconds of speed, speed factor
@@ -217,6 +218,7 @@ const sounds = {
   bump: () => { tone(180, 90, 0.15, 'square', 0.06); tone(600, 1100, 0.15, 'sine', 0.08, 0.08); },
   sunUp: () => [784, 988].forEach((f, i) => tone(f, f * 1.01, 0.14, 'sine', 0.07, i * 0.09)),
   sun: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f * 1.03, 0.12, 'triangle', 0.09, i * 0.045)),
+  magnet: () => [196, 294, 392, 587].forEach((f, i) => tone(f, f * 1.12, 0.2, 'triangle', 0.09, i * 0.07)),
   burrow: () => tone(420, 110, 0.22, 'sine', 0.12),
   surface: () => tone(130, 480, 0.18, 'sine', 0.12),
   apple: () => tone(300, 140, 0.16, 'sine', 0.12),
@@ -318,7 +320,8 @@ let berries = new Set(), flowers = new Set(), gardenTotal = 0;
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
 let catcher = null, spines = [], nightfall = false, reopening = false;   // for the catch and game-over scenes
-let sunflower = null, sunWait = 0, rush = 0, trail = [];
+let special = null, specialWait = 0, rush = 0, trail = [];
+let magnet = 0, flying = [], nextSpecial = 'sunflower';   // flying berries are already scored, just still in the air
 try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
 
 const makeMover = (x, y) => ({ cx: x, cy: y, t: 0, dir: null });
@@ -350,7 +353,8 @@ function placeEveryone() {
   burrowRest = [0, 0];
   hunters = HUNTERS.slice(0, hunterCount).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null }));
   apple = null; curl = 0; chain = 0; popups = [];
-  sunflower = null; sunWait = 5 + Math.random() * 4; rush = 0; trail = [];
+  special = null; specialWait = 5 + Math.random() * 4; rush = 0; trail = [];
+  magnet = 0; flying = [];
   playerDist = distancesFrom(START.x, START.y);
   setMode('ready');
 }
@@ -448,11 +452,18 @@ function playerArrived(p) {
     }
     return true;
   }
-  if (sunflower && sunflower.x === p.cx && sunflower.y === p.cy) {
-    sunflower = null;
-    rush = SUN_RUSH;
-    sounds.sun();
-    addScore(100, p.cx, p.cy - 0.5, 'Super speed');
+  if (special && special.x === p.cx && special.y === p.cy) {
+    const { kind } = special;
+    special = null;
+    if (kind === 'magnet') {
+      magnet = MAGNET_TIME;
+      sounds.magnet();
+      addScore(100, p.cx, p.cy - 0.5, 'Magnet');
+    } else {
+      rush = SUN_RUSH;
+      sounds.sun();
+      addScore(100, p.cx, p.cy - 0.5, 'Super speed');
+    }
   }
   if (berries.delete(k)) {
     sounds.berry();
@@ -463,12 +474,32 @@ function playerArrived(p) {
     chain = 0;
     addScore(50);
   }
-  if (!berries.size && !flowers.size) {
-    sounds.clear();
-    setMode('clear');
-    return true;
+  return checkCleared();
+}
+
+function checkCleared() {
+  if (berries.size || flowers.size || flying.length) return false;
+  sounds.clear();
+  setMode('clear');
+  return true;
+}
+
+/** While the magnet works, berries in reach fly to the player, even over hedges. */
+function pullBerries(dt) {
+  magnet = Math.max(0, magnet - dt);
+  const px = posX(player), py = posY(player);
+  if (magnet > 0 && !player.under) {
+    for (const k of berries) {
+      const x = k % COLS, y = Math.floor(k / COLS);
+      if (Math.hypot(x - px, y - py) > MAGNET_REACH) continue;
+      berries.delete(k);
+      flying.push({ x, y, t: 0 });
+      addScore(10);
+    }
   }
-  return false;
+  const landed = flying.length;
+  flying = flying.filter(b => (b.t += dt / FLIGHT_TIME) < 1);
+  if (flying.length < landed) sounds.berry();   // one sound however many land together
 }
 
 // ---------- Hunters ----------
@@ -561,23 +592,24 @@ function updateHunter(h, dt) {
 }
 
 // ---------- Rules ----------
-/** Blooms a sunflower now and then, a fair distance from the player, for a few seconds. */
-function updateSunflower(dt) {
+/** Brings out a sunflower or a magnet, in turns, a fair distance from the player, for a few seconds. */
+function updateSpecial(dt) {
   rush = Math.max(0, rush - dt);
-  if (sunflower) {
-    if ((sunflower.life -= dt) <= 0) sunflower = null;
+  if (special) {
+    if ((special.life -= dt) <= 0) special = null;
     return;
   }
   // The wait for the next one starts once the last one is gone and its boost is over.
-  if (rush > 0 || (sunWait -= dt) > 0) return;
+  if (rush > 0 || magnet > 0 || (specialWait -= dt) > 0) return;
   const spots = [];
   playerDist.forEach((d, k) => {
     if (open[k] && d >= 7 && d <= 18 && !flowers.has(k) && k !== key(DEN.x, DEN.y)) spots.push(k);
   });
   if (!spots.length) return;
   const k = spots[rand(spots.length)];
-  sunflower = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE };
-  sunWait = 8 + Math.random() * 6;
+  special = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE, kind: nextSpecial };
+  nextSpecial = nextSpecial === 'sunflower' ? 'magnet' : 'sunflower';
+  specialWait = 5 + Math.random() * 4;
   sounds.sunUp();
 }
 
@@ -643,7 +675,7 @@ function update(dt) {
   curl = Math.max(0, curl - dt);
   if (apple && (apple.life -= dt) <= 0) apple = null;
 
-  updateSunflower(dt);
+  updateSpecial(dt);
   burrowRest = burrowRest.map(t => Math.max(0, t - dt));
   if (player.under) {
     player.under = Math.max(0, player.under - dt);
@@ -655,6 +687,8 @@ function update(dt) {
     if (rush > 0 && player.dir) trail.push({ x: posX(player), y: posY(player), life: 0.35 });
   }
   if (mode !== 'play') return;
+  pullBerries(dt);
+  if (checkCleared()) return;
   for (const h of hunters) updateHunter(h, dt);
   checkContacts();
 }
@@ -774,6 +808,66 @@ function drawBurrows(time) {
   }
 }
 
+function drawMagnet(time) {
+  ctx.save();
+  ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
+  ctx.fillStyle = 'rgb(255 110 120 / .22)';
+  ellipse(ctx, 0, 0, 19 + Math.sin(time * 6) * 1.5);
+  // The ring runs down to show the time left.
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#e8394d';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * special.life / SUN_LIFE);
+  ctx.stroke();
+  const grow = Math.min(1, (SUN_LIFE - special.life) * 4);
+  ctx.scale(grow, grow);
+  ctx.rotate(Math.sin(time * 5) * 0.18);
+  ctx.lineCap = 'butt';
+  const horseshoe = (colour, width) => {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(-6, -9);
+    ctx.lineTo(-6, 2);
+    ctx.arc(0, 2, 6, Math.PI, 0, true);
+    ctx.lineTo(6, -9);
+    ctx.stroke();
+  };
+  horseshoe('#6d1020', 7.6);
+  horseshoe('#e8394d', 5.4);
+  ctx.fillStyle = '#6d1020';
+  ctx.fillRect(-9.8, -11.5, 7.6, 6);
+  ctx.fillRect(2.2, -11.5, 7.6, 6);
+  ctx.fillStyle = '#e9eef4';
+  ctx.fillRect(-8.7, -10.4, 5.4, 4);
+  ctx.fillRect(3.3, -10.4, 5.4, 4);
+  ctx.restore();
+}
+
+/** Rings closing in on the hedgehog while the magnet works, and the berries on their way. */
+function drawMagnetPull(time) {
+  const x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
+  if (magnet > 0 && !player.under) {
+    const strength = magnet > 1 ? 0.55 : 0.25;   // fainter in the last second as a warning
+    ctx.strokeStyle = '#ff5266';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const phase = calm.matches ? (i + 1) / 4 : 1 - (time * 0.9 + i / 3) % 1;
+      ctx.globalAlpha = strength * (1 - phase * 0.8);
+      ctx.beginPath();
+      ctx.arc(x, y, (0.5 + phase * (MAGNET_REACH - 0.5)) * T, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = theme.ui.berry;
+  for (const b of flying) {
+    const pull = b.t * b.t, bx = (b.x + 0.5) * T, by = (b.y + 0.5) * T;
+    ellipse(ctx, bx + (x - bx) * pull, by + (y - by) * pull, 4);
+  }
+}
+
 function drawItems(time) {
   for (const k of berries) {
     const x = (k % COLS + 0.5) * T, y = (Math.floor(k / COLS) + 0.5) * T;
@@ -794,15 +888,16 @@ function drawItems(time) {
     ellipse(ctx, 0, 0, 3.2);
     ctx.restore();
   }
-  if (sunflower) {
+  if (special?.kind === 'magnet') drawMagnet(time);
+  else if (special) {
     ctx.save();
-    ctx.translate((sunflower.x + 0.5) * T, (sunflower.y + 0.5) * T);
+    ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
     ctx.fillStyle = 'rgb(255 196 40 / .28)';
     ellipse(ctx, 0, 0, 19 + Math.sin(time * 6) * 2);
-    const grow = Math.min(1, (SUN_LIFE - sunflower.life) * 4);
+    const grow = Math.min(1, (SUN_LIFE - special.life) * 4);
     ctx.scale(grow, grow);
     // One petal falls every 0.7 seconds, so the petals show the time left.
-    const petals = Math.ceil(sunflower.life / SUN_LIFE * 10);
+    const petals = Math.ceil(special.life / SUN_LIFE * 10);
     for (let i = 0; i < petals; i++) {
       ctx.save();
       ctx.rotate(i * Math.PI / 5);
@@ -1136,6 +1231,7 @@ function draw(time) {
   drawItems(time);
   if (mode !== 'title') {
     drawTrail();
+    if (!['caught', 'ending', 'over'].includes(scene)) drawMagnetPull(time);
     if (!['caught', 'ending', 'over'].includes(scene) && !player.under) drawPlayer(time);
     for (const h of hunters) drawHunter(h, time);
     if (scene === 'caught' || scene === 'ending') drawKnockedPlayer();
@@ -1277,7 +1373,7 @@ function setMaze(id) {
   remember('maze', id);
   buildMaze(MAZES[id]);
   placeBurrows();
-  berries.clear(); flowers.clear(); hunters = []; apple = null; sunflower = null; trail = []; nightfall = false;
+  berries.clear(); flowers.clear(); hunters = []; apple = null; special = null; trail = []; flying = []; magnet = 0; nightfall = false;
   paintGarden();
 }
 
