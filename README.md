@@ -2,19 +2,11 @@
 
 A maze-chase game for the web browser. Guide a hedgehog through a moonlit hedge garden and gather every berry before the night hunters catch you.
 
+**Play it at [hedgerow.lol](https://hedgerow.lol)**
+
 <p align="center">
   <img src="screenshots/moonlit.png" width="600" alt="The hedgehog gathering berries in a hedge maze while a fox, owl, badger and weasel hunt it">
 </p>
-
-## Play
-
-Open `index.html` in a web browser. There is nothing to install.
-
-Or serve the folder locally (this needs Python 3) and visit <http://localhost:8137/>:
-
-```bash
-python3 -m http.server 8137 --bind 127.0.0.1
-```
 
 ## Controls
 
