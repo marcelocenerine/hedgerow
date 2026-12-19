@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hedgerow</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="game">
+    <header id="hud">
+      <div class="stat"><span>Score</span><b id="score">0</b></div>
+      <div class="stat"><span>Best</span><b id="best">0</b></div>
+      <div class="stat"><span>Night</span><b id="level">1</b></div>
+      <div class="stat"><span>Lives</span><b id="lives">3</b></div>
+      <div class="tools">
+        <button id="pauseBtn" type="button">Pause</button>
+        <button id="musicBtn" type="button">Music on</button>
+        <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
+      </div>
+    </header>
+
+    <div id="stage">
+      <canvas id="board" aria-label="Hedge maze game board"></canvas>
+      <section id="overlay" aria-live="polite">
+        <h1 id="title">Hedgerow</h1>
+        <p id="message"></p>
+        <button id="startBtn" type="button">Start</button>
+        <fieldset id="themes"><legend>Theme</legend></fieldset>
+        <fieldset id="mazes"><legend>Maze</legend></fieldset>
+        <dl id="help">
+          <div><dt>Arrows, WASD or swipe</dt><dd>Move</dd></div>
+          <div><dt>Space or the apple button</dt><dd>Drop an apple to distract hunters</dd></div>
+          <div><dt>Moonflower</dt><dd>Curl up and knock hunters away</dd></div>
+          <div><dt>P / N / M</dt><dd>Pause / music / mute all</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <button id="appleBtn" type="button">Drop apple (<span id="apples">2</span>)</button>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
