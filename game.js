@@ -13,6 +13,8 @@ const UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT
 const DIRS = [UP, LEFT, DOWN, RIGHT];
 const EXTRA_LIFE_EVERY = 10000;
 const MAX_APPLES = 3;
+const PUFF_TIME = 3, PUFF_REACH = 6, SLEEP_TIME = 5;   // seconds seeds drift, how far in tiles, seconds hunters sleep
+const SPECIALS = ['sunflower', 'magnet', 'dandelion'];   // they take turns in this order
 const MAGNET_TIME = 6, MAGNET_REACH = 3.3, FLIGHT_TIME = 0.35;   // seconds of pull, reach in tiles, seconds a berry flies
 const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
 const CAUGHT_PACE = 2.5 / CAUGHT_TIME;                 // the catch is drawn on a 2.5 s timeline, played at this speed
@@ -37,25 +39,25 @@ const THEMES = {
     name: 'Moonlit',
     ui: { night: '#101a2b', soil: '#1b2740', moon: '#f3ecd2', dim: '#9fb0c4', berry: '#ff6f7d', onberry: '#2a0d14', line: '#3b4d70', hover: '#263656' },
     shadow: '#0c1424', hedge: '#24573f', top: '#2f6d4b', leaves: ['#3d8258', '#4d9867', '#1d4a36'],
-    petal: '#e4e2ff', halo: 'rgb(220 225 255 / .14)', apple: '#b8dc5a', dust: 'rgb(190 200 215 / .7)',
+    petal: '#e4e2ff', halo: 'rgb(220 225 255 / .14)', seed: '#f4f6ff', apple: '#b8dc5a', dust: 'rgb(190 200 215 / .7)',
   },
   autumn: {
     name: 'Autumn',
     ui: { night: '#1f1418', soil: '#33222a', moon: '#fbe9d0', dim: '#c9a994', berry: '#ffcf5a', onberry: '#33200a', line: '#664653', hover: '#453039' },
     shadow: '#170d11', hedge: '#8a3522', top: '#a84a26', leaves: ['#c9682c', '#dd9138', '#6f2820'],
-    petal: '#ffe3ea', halo: 'rgb(255 225 215 / .14)', apple: '#b8dc5a', dust: 'rgb(225 205 190 / .7)',
+    petal: '#ffe3ea', halo: 'rgb(255 225 215 / .14)', seed: '#fff3e4', apple: '#b8dc5a', dust: 'rgb(225 205 190 / .7)',
   },
   winter: {
     name: 'Winter',
     ui: { night: '#1d2b3a', soil: '#2b3e52', moon: '#f4f9fc', dim: '#aec3d3', berry: '#ff7f9d', onberry: '#360c1a', line: '#4f6a84', hover: '#37506a' },
     shadow: '#17232f', hedge: '#7fa3b8', top: '#dcebf2', leaves: ['#ffffff', '#b9d3e0', '#5f8a94'],
-    petal: '#ffe9a6', halo: 'rgb(255 240 190 / .16)', apple: '#b8dc5a', dust: 'rgb(220 232 240 / .7)',
+    petal: '#ffe9a6', halo: 'rgb(255 240 190 / .16)', seed: '#ffffff', apple: '#b8dc5a', dust: 'rgb(220 232 240 / .7)',
   },
   spring: {
     name: 'Spring',
     ui: { night: '#f6efd9', soil: '#e6d6ac', moon: '#2d3320', dim: '#5f6548', berry: '#c22f48', onberry: '#ffffff', line: '#b09c67', hover: '#dac893' },
     shadow: '#c0ab78', hedge: '#4b8a3c', top: '#65a64c', leaves: ['#80bf5c', '#f3a9c4', '#3d7533'],
-    petal: '#8a6fd6', halo: 'rgb(138 111 214 / .2)', apple: '#5d9c2c', dust: 'rgb(110 100 80 / .6)',
+    petal: '#8a6fd6', halo: 'rgb(138 111 214 / .2)', seed: '#6f6a86', apple: '#5d9c2c', dust: 'rgb(110 100 80 / .6)',
   },
 };
 let theme = THEMES.moonlit;
@@ -218,6 +220,7 @@ const sounds = {
   bump: () => { tone(180, 90, 0.15, 'square', 0.06); tone(600, 1100, 0.15, 'sine', 0.08, 0.08); },
   sunUp: () => [784, 988].forEach((f, i) => tone(f, f * 1.01, 0.14, 'sine', 0.07, i * 0.09)),
   sun: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f * 1.03, 0.12, 'triangle', 0.09, i * 0.045)),
+  dandelion: () => [784, 659, 523, 392].forEach((f, i) => tone(f, f * 0.97, 0.45, 'sine', 0.08, i * 0.16)),
   magnet: () => [196, 294, 392, 587].forEach((f, i) => tone(f, f * 1.12, 0.2, 'triangle', 0.09, i * 0.07)),
   burrow: () => tone(420, 110, 0.22, 'sine', 0.12),
   surface: () => tone(130, 480, 0.18, 'sine', 0.12),
@@ -321,7 +324,7 @@ let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
 let catcher = null, spines = [], nightfall = false, reopening = false;   // for the catch and game-over scenes
 let special = null, specialWait = 0, rush = 0, trail = [];
-let magnet = 0, flying = [], nextSpecial = 'sunflower';   // flying berries are already scored, just still in the air
+let magnet = 0, flying = [], nextSpecial = 'sunflower', puff = null;   // flying berries are already scored, just still in the air
 try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
 
 const makeMover = (x, y) => ({ cx: x, cy: y, t: 0, dir: null });
@@ -351,10 +354,10 @@ function startLevel() {
 function placeEveryone() {
   player = { ...makeMover(START.x, START.y), want: null, wantAt: 0, under: 0, face: RIGHT };
   burrowRest = [0, 0];
-  hunters = HUNTERS.slice(0, hunterCount).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null }));
+  hunters = HUNTERS.slice(0, hunterCount).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null, asleep: 0 }));
   apple = null; curl = 0; chain = 0; popups = [];
   special = null; specialWait = 5 + Math.random() * 4; rush = 0; trail = [];
-  magnet = 0; flying = [];
+  magnet = 0; flying = []; puff = null;
   playerDist = distancesFrom(START.x, START.y);
   setMode('ready');
 }
@@ -500,7 +503,7 @@ function playerArrived(p) {
     sounds.burrow();
     // A weasel close behind goes down after the player.
     for (const h of hunters) {
-      if (h.kind === 'weasel' && h.state === 'hunt' && !h.under && playerDist[key(h.cx, h.cy)] <= 10) h.follow = { burrow, life: 8 };
+      if (h.kind === 'weasel' && h.state === 'hunt' && !h.under && !h.asleep && playerDist[key(h.cx, h.cy)] <= 10) h.follow = { burrow, life: 8 };
     }
     return true;
   }
@@ -511,6 +514,10 @@ function playerArrived(p) {
       magnet = MAGNET_TIME;
       sounds.magnet();
       addScore(100, p.cx, p.cy - 0.5, 'Magnet');
+    } else if (kind === 'dandelion') {
+      puff = { x: p.cx, y: p.cy, t: 0, touched: new Set() };
+      sounds.dandelion();
+      addScore(100, p.cx, p.cy - 0.5, 'Sweet dreams');
     } else {
       rush = SUN_RUSH;
       sounds.sun();
@@ -534,6 +541,22 @@ function checkCleared() {
   sounds.clear();
   setMode('clear');
   return true;
+}
+
+const puffRadius = () => PUFF_REACH * (1 - (1 - Math.min(1, puff.t / 1.2)) ** 2);
+
+/** Dandelion seeds spread out from where they were picked; each hunter they reach nods off once. */
+function driftSeeds(dt) {
+  if (!puff) return;
+  puff.t += dt;
+  for (const h of hunters) {
+    if (h.state !== 'hunt' || h.under || puff.touched.has(h)) continue;
+    if (Math.hypot(posX(h) - puff.x, posY(h) - puff.y) > puffRadius()) continue;
+    puff.touched.add(h);
+    h.asleep = SLEEP_TIME;
+    h.follow = null;
+  }
+  if (puff.t >= PUFF_TIME) puff = null;
 }
 
 /** While the magnet works, berries in reach fly to the player, even over hedges. */
@@ -620,6 +643,13 @@ function updateHunter(h, dt) {
     if (h.timer <= 0 && (playerDist[key(DEN.x, DEN.y)] > 3 || h.timer < -4)) { h.state = 'hunt'; h.dir = null; h.t = 0; }
     return;
   }
+  if (h.asleep) {
+    h.asleep -= dt;
+    // Sleep in a little if the player is right beside it, so waking is never an instant catch.
+    const beside = Math.hypot(posX(h) - posX(player), posY(h) - posY(player)) < 1.6;
+    if (h.asleep > 0 || (beside && h.asleep > -1.5)) return;
+    h.asleep = 0;
+  }
   h.pace += dt;
   if (h.under > 0) {
     h.under -= dt;
@@ -652,7 +682,7 @@ function updateSpecial(dt) {
     return;
   }
   // The wait for the next one starts once the last one is gone and its boost is over.
-  if (rush > 0 || magnet > 0 || (specialWait -= dt) > 0) return;
+  if (rush > 0 || magnet > 0 || puff || (specialWait -= dt) > 0) return;
   const spots = [];
   playerDist.forEach((d, k) => {
     if (open[k] && d >= 7 && d <= 18 && !flowers.has(k) && k !== key(DEN.x, DEN.y)) spots.push(k);
@@ -660,7 +690,8 @@ function updateSpecial(dt) {
   if (!spots.length) return;
   const k = spots[rand(spots.length)];
   special = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE, kind: nextSpecial };
-  nextSpecial = nextSpecial === 'sunflower' ? 'magnet' : 'sunflower';
+  nextSpecial = SPECIALS[(SPECIALS.indexOf(nextSpecial) + 1) % SPECIALS.length];
+  if (nextSpecial === 'dandelion' && !hunters.length) nextSpecial = SPECIALS[0];   // nobody to send to sleep
   specialWait = 5 + Math.random() * 4;
   sounds.sunUp();
 }
@@ -679,7 +710,7 @@ function dropApple() {
 function checkContacts() {
   if (player.under) return;
   for (const h of hunters) {
-    if (h.state !== 'hunt' || h.under) continue;
+    if (h.state !== 'hunt' || h.under || (h.asleep && curl <= 0)) continue;   // sleepers are harmless
     if (Math.hypot(posX(h) - posX(player), posY(h) - posY(player)) > 0.7) continue;
     if (curl > 0) {
       chain++;
@@ -687,6 +718,7 @@ function checkContacts() {
       sounds.bump();
       addScore(points, posX(h), posY(h), `+${points}`);
       h.state = 'home';
+      h.asleep = 0;
       h.follow = null;
       if (h.cx === DEN.x && h.cy === DEN.y && !h.t) { h.state = 'den'; h.timer = 3; h.dir = null; }
     } else {
@@ -741,6 +773,7 @@ function update(dt) {
   }
   if (mode !== 'play') return;
   pullBerries(dt);
+  driftSeeds(dt);
   if (checkCleared()) return;
   for (const h of hunters) updateHunter(h, dt);
   checkContacts();
@@ -898,6 +931,76 @@ function drawMagnet(time) {
   ctx.restore();
 }
 
+/** One dandelion seed: a short stalk with a tuft on top. */
+function drawSeed(x, y, angle, size, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.strokeStyle = theme.seed;
+  ctx.lineWidth = 1.3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, size);
+  ctx.lineTo(0, 0);
+  for (const a of [-0.9, -0.45, 0, 0.45, 0.9]) {
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.sin(a) * size * 0.8, -Math.cos(a) * size * 0.8);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDandelion(time) {
+  ctx.save();
+  ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
+  ctx.fillStyle = theme.halo;
+  ellipse(ctx, 0, -2, 19 + Math.sin(time * 5) * 1.5);
+  const grow = Math.min(1, (SUN_LIFE - special.life) * 4);
+  ctx.scale(grow, grow);
+  ctx.rotate(Math.sin(time * 2.2) * 0.12);
+  ctx.strokeStyle = '#6fae5a';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 16);
+  ctx.quadraticCurveTo(3, 8, 0, -3);
+  ctx.stroke();
+  // Seeds blow away one by one to show the time left.
+  const seeds = Math.ceil(special.life / SUN_LIFE * 14);
+  for (let i = 0; i < seeds; i++) {
+    const a = i / 14 * Math.PI * 2;
+    drawSeed(Math.sin(a) * 9, -3 - Math.cos(a) * 9, a, 5.5, 1);
+  }
+  ctx.fillStyle = '#a98a5a';
+  ellipse(ctx, 0, -3, 3.4);
+  ctx.restore();
+}
+
+function drawSeeds(time) {
+  const radius = puffRadius(), fade = clamp01((PUFF_TIME - puff.t) / 0.9);
+  for (let i = 0; i < 44; i++) {
+    const a = i * 2.39996, r = Math.sqrt((i + 0.5) / 44) * radius;   // an even spread, like a sunflower head
+    const sway = calm.matches ? 0 : Math.sin(time * 2 + i) * 0.18;
+    drawSeed((puff.x + 0.5 + Math.cos(a) * r + sway) * T, (puff.y + 0.5 + Math.sin(a) * r + sway * 0.6) * T, sway * 2, 7, fade * 0.85);
+  }
+}
+
+/** Small z's floating up from a sleeping hunter. */
+function drawSnooze(h, time) {
+  if (h.asleep < 1) return;
+  const x = (posX(h) + 0.5) * T, y = (posY(h) + 0.5) * T;
+  ctx.fillStyle = theme.ui.moon;
+  ctx.textAlign = 'center';
+  for (let i = 0; i < 2; i++) {
+    const rise = (time * 0.6 + i / 2) % 1;
+    ctx.globalAlpha = Math.sin(rise * Math.PI);
+    ctx.font = `700 ${10 + rise * 7}px "Avenir Next", "Segoe UI", system-ui, sans-serif`;
+    ctx.fillText('z', x + 10 + rise * 8, y - 8 - rise * 18);
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Rings closing in on the hedgehog while the magnet works, and the berries on their way. */
 function drawMagnetPull(time) {
   const x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
@@ -962,6 +1065,7 @@ function drawItems(time) {
     ctx.restore();
   }
   if (special?.kind === 'magnet') drawMagnet(time);
+  else if (special?.kind === 'dandelion') drawDandelion(time);
   else if (special) {
     ctx.save();
     ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
@@ -1214,13 +1318,14 @@ function drawHunter(h, time) {
     ctx.restore();
     return;
   }
-  const scared = curl > 0;
-  if (scared) ctx.translate(Math.sin(time * 40), 0);
+  const scared = curl > 0, shut = scared || h.asleep;
+  if (h.asleep > 1) ctx.scale(1 + Math.sin(time * 2.4) * 0.035, 1 - Math.sin(time * 2.4) * 0.035);   // slow breathing
+  else if (h.asleep || scared) ctx.translate(Math.sin(time * 40), 0);   // stirring, or frightened
   else ctx.translate(0, Math.sin(time * 9 + h.pace) * 0.8);
   const c = (normal, pale) => { ctx.fillStyle = scared ? pale : normal; };
   const eyes = (gap, y, r) => {
     ctx.fillStyle = '#14121c';
-    if (scared) {
+    if (shut) {
       ctx.fillRect(-gap - 3, y, 6, 1.8);
       ctx.fillRect(gap - 3, y, 6, 1.8);
     } else {
@@ -1266,7 +1371,7 @@ function drawHunter(h, time) {
     c('#39404d', body);
     ellipse(ctx, -6, -1, 3.2, 10);
     ellipse(ctx, 6, -1, 3.2, 10);
-    if (!scared) {
+    if (!shut) {
       ctx.fillStyle = '#ffffff';
       ellipse(ctx, -6, -2, 1.9);
       ellipse(ctx, 6, -2, 1.9);
@@ -1286,7 +1391,7 @@ function drawHunter(h, time) {
     c('#e3fbf4', light);
     ellipse(ctx, 10, 1, 4, 2.6);
     ctx.fillStyle = '#14121c';
-    if (scared) ctx.fillRect(6, -4, 5, 1.8); else ellipse(ctx, 9, -3.5, 1.7);
+    if (shut) ctx.fillRect(6, -4, 5, 1.8); else ellipse(ctx, 9, -3.5, 1.7);
     ellipse(ctx, 14, 0, 1.6);
   }
   ctx.restore();
@@ -1307,7 +1412,11 @@ function draw(time) {
     drawTrail();
     if (!['caught', 'ending', 'over'].includes(scene)) drawMagnetPull(time);
     if (!['caught', 'ending', 'over'].includes(scene) && !player.under) drawPlayer(time);
-    for (const h of hunters) drawHunter(h, time);
+    for (const h of hunters) {
+      drawHunter(h, time);
+      if (h.asleep) drawSnooze(h, time);
+    }
+    if (puff) drawSeeds(time);
     if (scene === 'caught' || scene === 'ending') drawKnockedPlayer();
     // The darkness and text stay still while the camera moves underneath.
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -1447,7 +1556,7 @@ function setMaze(id) {
   remember('maze', id);
   buildMaze(MAZES[id]);
   placeBurrows();
-  berries.clear(); flowers.clear(); hunters = []; apple = null; special = null; trail = []; flying = []; magnet = 0; nightfall = false;
+  berries.clear(); flowers.clear(); hunters = []; apple = null; special = null; trail = []; flying = []; magnet = 0; puff = null; nightfall = false;
   paintGarden();
 }
 
