@@ -313,7 +313,7 @@ function updateMusic() {
 let mode = 'title';   // title | ready | play | caught | ending | clear | over | paused
 let pausedFrom = 'play';
 let modeTime = 0, clock = 0;
-let score = 0, level = 1, lives = 3, apples = 2, best = 0, nextLife = EXTRA_LIFE_EVERY;
+let score = 0, level = 1, lives = 3, apples = MAX_APPLES, best = 0, nextLife = EXTRA_LIFE_EVERY;
 let berries = new Set(), flowers = new Set(), gardenTotal = 0;
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
@@ -326,7 +326,7 @@ const posX = e => e.cx + (e.dir ? e.dir.x * e.t : 0);
 const posY = e => e.cy + (e.dir ? e.dir.y * e.t : 0);
 
 function newGame() {
-  score = 0; level = 1; lives = 3; apples = 2; nextLife = EXTRA_LIFE_EVERY;
+  score = 0; level = 1; lives = 3; apples = MAX_APPLES; nextLife = EXTRA_LIFE_EVERY;
   startLevel();
 }
 
@@ -1179,6 +1179,15 @@ function showLives() {
     : Array.from({ length: Math.max(3, lives) }, (_, i) => hog(i >= lives)).join('');
 }
 
+/** One icon per apple you can carry; used ones stay as faint outlines. */
+function showApples() {
+  const row = $('apples');
+  if (row.dataset.apples === String(apples)) return;
+  row.dataset.apples = apples;
+  row.setAttribute('aria-label', `Apples: ${apples}`);
+  row.innerHTML = Array.from({ length: MAX_APPLES }, (_, i) => `<svg${i < apples ? '' : ' class="gone"'}><use href="#apple"/></svg>`).join('');
+}
+
 function popScore() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   $('score').animate([{ transform: 'scale(1.18)', color: theme.ui.berry }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
@@ -1194,7 +1203,7 @@ function updateHud() {
   const done = gardenTotal && mode !== 'title' ? Math.round((1 - left / gardenTotal) * 100) : 0;
   $('progress').setAttribute('aria-valuenow', done);
   $('progress').firstElementChild.style.width = `${done}%`;
-  $('apples').textContent = apples;
+  showApples();
   setIcon('pauseBtn', mode !== 'paused', mode === 'paused' ? 'Resume' : 'Pause', 'P');
   $('pauseBtn').disabled = ['title', 'ending', 'over'].includes(mode);
 }
@@ -1256,6 +1265,7 @@ function showSoundState() {
 function setTheme(id) {
   theme = THEMES[id];
   for (const [name, colour] of Object.entries(theme.ui)) document.documentElement.style.setProperty(`--${name}`, colour);
+  document.documentElement.style.setProperty('--apple', theme.apple);
   remember('theme', id);
   paintGarden();
   paintMazePreviews();
@@ -1365,7 +1375,7 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (!$('overlay').hidden) primaryAction();
     else if (mode === 'ending') setMode('over');   // skip the scene
-    else if (e.code === 'Space') dropApple();
+    else dropApple();
   }
 });
 
@@ -1376,21 +1386,24 @@ onClick('pauseBtn', togglePause);
 onClick('quitBtn', () => setMode('title'));
 onClick('muteBtn', toggleMute);
 onClick('musicBtn', toggleMusic);
-onClick('appleBtn', dropApple);
 
 let swipe = null;
 const stageEl = $('stage');
 stageEl.addEventListener('pointerdown', e => {
   if (mode === 'ending') { setMode('over'); return; }
-  swipe = { x: e.clientX, y: e.clientY }; });
+  swipe = { x: e.clientX, y: e.clientY, tap: e.pointerType === 'touch' }; });
 stageEl.addEventListener('pointermove', e => {
   if (!swipe) return;
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
   if (Math.hypot(dx, dy) < 22) return;
   steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
-  swipe = { x: e.clientX, y: e.clientY };
+  swipe = { x: e.clientX, y: e.clientY, tap: false };
 });
-for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { swipe = null; });
+window.addEventListener('pointerup', () => {
+  if (swipe?.tap) dropApple();   // a touch that never became a swipe
+  swipe = null;
+});
+window.addEventListener('pointercancel', () => { swipe = null; });
 
 const pauseIfPlaying = () => { if (mode === 'play' || mode === 'ready') togglePause(); };
 window.addEventListener('blur', pauseIfPlaying);

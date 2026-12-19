@@ -46,9 +46,11 @@ body {
 #bestLine.record { color: var(--berry); font-weight: 600; }
 .night { display: flex; align-items: center; gap: 7px; font-size: 15px; }
 .night svg { width: 19px; height: 19px; fill: var(--moon); }
-#lives { display: flex; align-items: center; gap: 5px; }
+#lives, #apples { display: flex; align-items: center; gap: 5px; }
 #lives svg { width: 28px; height: 18px; }
-#lives .gone { opacity: .25; filter: grayscale(1); }
+#apples { color: var(--apple); }
+#apples svg { width: 16px; height: 18px; }
+#lives .gone, #apples .gone { opacity: .25; filter: grayscale(1); }
 #progress { flex-basis: 100%; height: 5px; border-radius: 3px; background: var(--soil); overflow: hidden; }
 #progress i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--berry); transition: width .2s ease-out; }
 .tools { margin-left: auto; display: flex; gap: 2px; }
@@ -152,7 +154,6 @@ fieldset b { font-size: 20px; line-height: 1; }
 #hunterCounts label { font-size: 12px; white-space: nowrap; }
 fieldset i { width: 80%; height: 18px; border-radius: 4px; }
 fieldset canvas { width: 57px; height: 63px; border-radius: 4px; }
-#appleBtn { min-height: 44px; }
 
 /* Keep a finger-sized tap area on touch screens. */
 @media (pointer: coarse) {

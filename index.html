@@ -18,6 +18,7 @@
         <span>Night <b id="level">1</b></span>
       </div>
       <div id="lives" role="img"></div>
+      <div id="apples" role="img" title="Drop an apple (Space)"></div>
       <div class="tools">
         <button id="pauseBtn" class="icon" type="button" aria-label="Pause">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -50,6 +51,10 @@
         <path fill="#f0d3ab" d="M17 8c4 1 7 4 9.5 5.6.5 1.9-1.5 3.4-3.5 3.4h-6c-2-3-2-6 0-9z"/>
         <circle cx="20.3" cy="12" r="1.1" fill="#1a1420"/><circle cx="26.3" cy="14" r="1.5" fill="#1a1420"/>
       </symbol>
+      <symbol id="apple" viewBox="0 0 18 20">
+        <path fill="currentColor" d="M9 6.5C6.5 4.8 1.5 5.6 1.5 11c0 4.6 3 8 5.2 8 1 0 1.5-.5 2.3-.5s1.300.5 2.300.5c2.200 0 5.200-3.400 5.200-8 0-5.400-5-6.200-7.500-4.500z"/>
+        <path fill="none" stroke="#8a5a3c" stroke-width="1.8" stroke-linecap="round" d="M9 6.300C9 4 9.600 2.500 11 1.300"/>
+      </symbol>
     </svg>
 
     <div id="stage">
@@ -65,7 +70,7 @@
         <fieldset id="mazes"><legend>Maze</legend></fieldset>
         <dl id="help">
           <div><dt>Arrows, WASD or swipe</dt><dd>Move</dd></div>
-          <div><dt>Space or the apple button</dt><dd>Drop an apple to distract hunters</dd></div>
+          <div><dt>Space, Enter or tap the maze</dt><dd>Drop an apple to distract hunters</dd></div>
           <div><dt>Moonflower</dt><dd>Curl up and knock hunters away</dd></div>
           <div><dt>Sunflower</dt><dd>Run much faster, but hunters can still catch you</dd></div>
           <div><dt>Coloured burrow</dt><dd>Tap towards it to tunnel to its twin</dd></div>
@@ -74,7 +79,6 @@
       </section>
     </div>
 
-    <button id="appleBtn" type="button">Drop apple (<span id="apples">2</span>)</button>
   </main>
   <script src="game.js"></script>
 </body>
