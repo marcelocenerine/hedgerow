@@ -409,6 +409,51 @@ function turnAround(e) {
   e.dir = DIRS.find(d => opposite(d, e.dir));
 }
 
+// Mouse steering: the hedgehog only moves while the pointer is over a tile within mouse.reach steps.
+// A reach above one lets the pointer stay ahead, so running feels smooth.
+const MOUSE_HOVER = 0.85;  // how close to a tile's centre counts as being over it, in tiles
+const mouse = { on: false, active: false, x: 0, y: 0, reach: 3 };   // x and y are in tiles
+const mouseSteers = () => mouse.on && mouse.active;
+const mouseGap = (x, y) => Math.hypot(x - mouse.x, y - mouse.y);
+
+/** Directions the hedgehog could step in from a tile, including into an open burrow. */
+function mouseSteps(x, y) {
+  return DIRS.filter(d => {
+    const hole = burrowAt(x + d.x, y + d.y);
+    return isOpen(x + d.x, y + d.y) || (hole && burrowRest[hole.pair] <= 0);
+  });
+}
+
+/** What the pointer is over, if it is within reach along the paths: the tile and the direction to set off in. */
+function mouseGoal(x, y) {
+  let goal = null, bestGap = Math.min(MOUSE_HOVER, mouseGap(x, y));
+  const seen = new Set([key(x, y)]);
+  let edge = [{ x, y, dir: null }];
+  for (let step = 0; step < mouse.reach; step++) {
+    const next = [];
+    for (const from of edge) {
+      for (const d of mouseSteps(from.x, from.y)) {
+        const tile = { x: from.x + d.x, y: from.y + d.y, dir: from.dir || d };
+        if (seen.has(key(tile.x, tile.y))) continue;
+        seen.add(key(tile.x, tile.y));
+        const gap = mouseGap(tile.x, tile.y);
+        if (gap < bestGap) { goal = tile; bestGap = gap; }
+        if (isOpen(tile.x, tile.y)) next.push(tile);   // nothing lies beyond a burrow
+      }
+    }
+    edge = next;
+  }
+  return goal;
+}
+
+const mouseDir = (x, y) => mouseGoal(x, y)?.dir || null;
+
+/** Between two tiles: has the pointer clearly gone back the other way? A small wobble does not count. */
+function mouseTurnsBack(p) {
+  const x = p.cx + p.dir.x, y = p.cy + p.dir.y, goal = mouseGoal(x, y);
+  return goal && opposite(goal.dir, p.dir) && mouseGap(goal.x, goal.y) + 0.25 < mouseGap(x, y);
+}
+
 /** A burrow needs a fresh key press or swipe, so nobody falls in while just running along. */
 function entersBurrow(p) {
   const b = burrowAt(p.cx + p.want.x, p.cy + p.want.y);
@@ -429,10 +474,17 @@ function surface(p) {
     .map(h => Math.hypot(posX(h) - p.cx - d.x, posY(h) - p.cy - d.y)), 99);
   p.dir = exits.includes(p.want) ? p.want : exits.reduce((a, b) => (room(b) > room(a) ? b : a));
   p.want = p.face = p.dir;
+  mouse.active = false;   // wait for the mouse to move, or the player would run straight back
   sounds.surface();
 }
 
 function choosePlayerDir(p) {
+  if (mouseSteers()) {
+    p.want = null;
+    p.dir = mouseDir(p.cx, p.cy);
+    if (p.dir) p.face = p.dir;
+    return;
+  }
   if (p.want && (isOpen(p.cx + p.want.x, p.cy + p.want.y) || entersBurrow(p))) p.dir = p.want;
   else if (p.dir && !isOpen(p.cx + p.dir.x, p.cy + p.dir.y)) p.dir = null;
   if (p.dir) p.face = p.dir;
@@ -682,7 +734,8 @@ function update(dt) {
     if (!player.under) surface(player);
   } else {
     // No turning back into a burrow while climbing out of it.
-    if (player.dir && opposite(player.want, player.dir) && isOpen(player.cx, player.cy)) { turnAround(player); player.face = player.dir; }
+    const back = player.dir && (mouseSteers() ? mouseTurnsBack(player) : opposite(player.want, player.dir));
+    if (back && isOpen(player.cx, player.cy)) { turnAround(player); player.face = player.dir; }
     advance(player, (curl > 0 ? 7 : 6) * (rush > 0 ? SUN_BOOST : 1) * dt, choosePlayerDir, playerArrived);
     if (rush > 0 && player.dir) trail.push({ x: posX(player), y: posY(player), life: 0.35 });
   }
@@ -866,6 +919,26 @@ function drawMagnetPull(time) {
     const pull = b.t * b.t, bx = (b.x + 0.5) * T, by = (b.y + 0.5) * T;
     ellipse(ctx, bx + (x - bx) * pull, by + (y - by) * pull, 4);
   }
+}
+
+/** A ring on the tile being pointed at; while standing still, faint rings show the possible steps. */
+function drawMouseSteps() {
+  if (!mouseSteers() || mode !== 'play' || player.under) return;
+  const ahead = player.dir || { x: 0, y: 0 };
+  const x = player.cx + ahead.x, y = player.cy + ahead.y;
+  if (!isOpen(x, y)) return;
+  const ring = (tx, ty, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc((tx + 0.5) * T, (ty + 0.5) * T, 11, 0, Math.PI * 2);
+    ctx.stroke();
+  };
+  ctx.strokeStyle = theme.ui.moon;
+  ctx.lineWidth = 2;
+  const goal = mouseGoal(x, y);
+  if (goal) ring(goal.x, goal.y, 0.8);
+  else if (!player.dir) for (const d of mouseSteps(x, y)) ring(x + d.x, y + d.y, 0.3);
+  ctx.globalAlpha = 1;
 }
 
 function drawItems(time) {
@@ -1229,6 +1302,7 @@ function draw(time) {
   ctx.setTransform(scale * view.zoom, 0, 0, scale * view.zoom, view.x, view.y);
   drawBurrows(time);
   drawItems(time);
+  drawMouseSteps();
   if (mode !== 'title') {
     drawTrail();
     if (!['caught', 'ending', 'over'].includes(scene)) drawMagnetPull(time);
@@ -1382,6 +1456,12 @@ function setHunterCount(count) {
   remember('hunters', count);
 }
 
+function setSteering(choice) {
+  mouse.on = choice === 'mouse';
+  mouse.active = mouse.on;
+  remember('steering', choice);
+}
+
 function setBurrows(choice) {
   burrowsOn = choice === 'on';
   remember('burrows', choice);
@@ -1406,6 +1486,10 @@ function buildPickers() {
     const swatch = document.createElement('i');
     swatch.style.background = `linear-gradient(90deg, ${t.ui.soil} 34%, ${t.top} 34% 67%, ${t.ui.berry} 67%)`;
     addChoice('themes', id, t.name, swatch, id === themeId, setTheme);
+  }
+  mouse.on = recall('steering') === 'mouse';
+  for (const [id, name] of [['keys', 'Keys'], ['mouse', 'Mouse']]) {
+    addChoice('steering', id, name, '', mouse.on === (id === 'mouse'), setSteering);
   }
   burrowsOn = recall('burrows') !== 'off';
   for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
@@ -1454,6 +1538,7 @@ const KEYS = {
 function steer(dir, held = false) {
   if (!player) return;
   player.want = dir;
+  mouse.active = false;   // keys and swipes take over until the mouse moves again
   if (!held) player.wantAt = clock;
 }
 
@@ -1487,6 +1572,7 @@ let swipe = null;
 const stageEl = $('stage');
 stageEl.addEventListener('pointerdown', e => {
   if (mode === 'ending') { setMode('over'); return; }
+  if (mouse.on && e.pointerType === 'mouse') { dropApple(); return; }
   swipe = { x: e.clientX, y: e.clientY, tap: e.pointerType === 'touch' }; });
 stageEl.addEventListener('pointermove', e => {
   if (!swipe) return;
@@ -1494,6 +1580,13 @@ stageEl.addEventListener('pointermove', e => {
   if (Math.hypot(dx, dy) < 22) return;
   steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
   swipe = { x: e.clientX, y: e.clientY, tap: false };
+});
+window.addEventListener('pointermove', e => {
+  if (!mouse.on || e.pointerType !== 'mouse') return;
+  const board = canvas.getBoundingClientRect();
+  mouse.x = (e.clientX - board.left) / board.width * COLS - 0.5;
+  mouse.y = (e.clientY - board.top) / board.height * ROWS - 0.5;
+  mouse.active = true;
 });
 window.addEventListener('pointerup', () => {
   if (swipe?.tap) dropApple();   // a touch that never became a swipe
