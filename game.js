@@ -17,6 +17,7 @@ const PUFF_TIME = 3, PUFF_REACH = 6, SLEEP_TIME = 5;   // seconds seeds drift, h
 const SPECIALS = ['sunflower', 'magnet', 'dandelion'];   // they take turns in this order
 const MAGNET_TIME = 6, MAGNET_REACH = 3.3, FLIGHT_TIME = 0.35;   // seconds of pull, reach in tiles, seconds a berry flies
 const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
+const CLEAR_TIME = 3.9;                                // the celebration when a garden is cleared
 const CAUGHT_PACE = 2.5 / CAUGHT_TIME;                 // the catch is drawn on a 2.5 s timeline, played at this speed
 const SUN_LIFE = 7, SUN_RUSH = 5, SUN_BOOST = 1.6;   // seconds in bloom, seconds of speed, speed factor
 
@@ -237,7 +238,14 @@ const sounds = {
     tone(392, 370, 0.22, 'sine', 0.06, 2.3);           // an owl, somewhere
     tone(392, 350, 0.55, 'sine', 0.06, 2.6);
   },
-  clear: () => [392, 494, 440, 587, 784].forEach((f, i) => tone(f, f, 0.2, 'triangle', 0.09, i * 0.11)),
+  clear: () => {
+    [392, 523, 659, 784].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.09, i * 0.12));        // ta-ta-ta-taa
+    [523, 659, 784, 1047].forEach(f => tone(f, f, 0.9, 'triangle', 0.045, 0.55));
+    [698, 880, 1047].forEach(f => tone(f, f, 0.35, 'triangle', 0.045, 1.35));
+    [523, 784, 1047, 1319].forEach(f => tone(f, f, 1.5, 'triangle', 0.045, 1.75));
+    [1319, 1568, 2093, 1760, 2093, 2637].forEach((f, i) => tone(f, f, 0.3, 'sine', 0.025, 1.9 + i * 0.13));   // sparkles
+    FIREWORKS.forEach(([, , start]) => tone(150, 60, 0.3, 'sine', 0.1, start));
+  },
 };
 
 // ---------- Music ----------
@@ -323,6 +331,7 @@ let berries = new Set(), flowers = new Set(), gardenTotal = 0;
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
 let catcher = null, spines = [], nightfall = false, reopening = false;   // for the catch and game-over scenes
+let party = null;   // for the garden-cleared scene
 let special = null, specialWait = 0, rush = 0, trail = [];
 let magnet = 0, flying = [], nextSpecial = 'sunflower', puff = null;   // flying berries are already scored, just still in the air
 try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
@@ -538,7 +547,11 @@ function playerArrived(p) {
 
 function checkCleared() {
   if (berries.size || flowers.size || flying.length) return false;
+  apple = special = puff = null;
+  curl = rush = 0;
+  planParty();
   sounds.clear();
+  navigator.vibrate?.([30, 60, 30, 60, 90]);
   setMode('clear');
   return true;
 }
@@ -748,10 +761,11 @@ function update(dt) {
       sounds.gameOver();
       setMode('ending');
     }
-  } else if (mode === 'clear' && modeTime > 1.8) {
+  } else if (mode === 'clear' && modeTime > CLEAR_TIME) {
     level++;
     apples = Math.min(MAX_APPLES, apples + 1);
     startLevel();
+    reopening = true;
   }
   if (mode !== 'play') return;
 
@@ -1141,7 +1155,12 @@ const catchTime = () => (sceneMode() === 'ending' ? CAUGHT_TIME + modeTime : mod
 
 /** Zooms towards the catch, with a short shake on impact. */
 function cameraView() {
-  if (!['caught', 'ending'].includes(sceneMode()) || calm.matches) return { zoom: 1, x: 0, y: 0 };
+  const scene = sceneMode();
+  if (!['caught', 'ending', 'clear'].includes(scene) || calm.matches) return { zoom: 1, x: 0, y: 0 };
+  if (scene === 'clear') {
+    const zoom = 1 + 0.3 * ease(modeTime / 1.2);
+    return { zoom, x: (posX(player) + 0.5) * T * scale * (1 - zoom), y: (posY(player) + 0.5) * T * scale * (1 - zoom) };
+  }
   const t = catchTime();
   const zoom = 1 + 0.75 * ease(t / 0.7);
   const shake = 9 * scale * (1 - clamp01(t / 0.45)) ** 2;
@@ -1255,6 +1274,123 @@ function sceneText(text, y, size, start, serif = true) {
   ctx.restore();
 }
 
+// ---------- Garden-cleared scene ----------
+// Bursts of petals: x, y, and when.
+const FIREWORKS = [[4, 5.5, 0.6], [14.5, 7, 1], [9, 3.5, 1.4], [3.5, 14, 1.8], [15, 15, 2.1], [9, 10, 2.5]];
+const HOPS = 5, HOP_TIME = 0.58, HOP_START = 0.15;
+
+/** When the blossom wave, spreading from the hedgehog, reaches a spot. */
+const bloomTime = (x, y) => 0.15 + Math.hypot(x - posX(player), y - posY(player)) * 0.07;
+
+/** Chooses the blossoms and petals once, so the scene only has to place them. */
+function planParty() {
+  const colours = [theme.ui.berry, theme.petal, theme.apple, '#ffd23f', '#ff9ec4'];
+  const pick = () => colours[rand(colours.length)];
+  party = { blooms: [], petals: [] };
+  open.forEach((o, k) => {
+    if (!o || k === key(DEN.x, DEN.y)) return;
+    const x = k % COLS + Math.random() * 0.4 - 0.2, y = Math.floor(k / COLS) + Math.random() * 0.4 - 0.2;
+    party.blooms.push({ x, y, at: bloomTime(x, y), size: 5 + Math.random() * 4, turn: Math.random() * 6, colour: pick() });
+  });
+  FIREWORKS.forEach(([x, y, at]) => {
+    const colour = pick();
+    for (let i = 0; i < 26; i++) {
+      party.petals.push({ x, y, at, angle: (i + Math.random()) / 26 * Math.PI * 2, reach: 1.2 + Math.random() * 2.6,
+        turn: Math.random() * 6, colour: i % 3 ? colour : '#ffd23f' });
+    }
+  });
+}
+
+function drawBlooms() {
+  for (const b of party.blooms) {
+    const t = clamp01((modeTime - b.at) / 0.4);
+    if (!t) continue;
+    // Springs a little past full size before settling.
+    const size = b.size * (calm.matches ? t : ease(t) + Math.sin(t * Math.PI) * 0.35);
+    const x = (b.x + 0.5) * T, y = (b.y + 0.5) * T;
+    ctx.fillStyle = b.colour;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = b.turn + i * Math.PI * 2 / 5, px = x + Math.cos(a) * size * 0.6, py = y + Math.sin(a) * size * 0.6;
+      ctx.moveTo(px + size * 0.45, py);
+      ctx.arc(px, py, size * 0.45, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    ctx.fillStyle = '#fff3c4';
+    ellipse(ctx, x, y, size * 0.32);
+  }
+}
+
+/** Hunters stay until the blossoms reach them, then vanish in a puff. */
+function drawLeavingHunter(h, time) {
+  const t = (modeTime - bloomTime(posX(h), posY(h))) / 0.55;
+  if (t < 0) { drawHunter(h, time); return; }
+  if (t >= 1 || h.under || h.state === 'den') return;
+  ctx.fillStyle = theme.dust;
+  ctx.globalAlpha = 1 - t;
+  for (let i = 0; i < 7; i++) {
+    const a = i * Math.PI * 2 / 7, r = 6 + ease(t) * 20;
+    ellipse(ctx, (posX(h) + 0.5) * T + Math.cos(a) * r, (posY(h) + 0.5) * T + Math.sin(a) * r, 8 * (1 - t * 0.6));
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** The hedgehog hops for joy, with a somersault on every other hop. */
+function drawHappyPlayer() {
+  const t = Math.max(0, modeTime - HOP_START) / HOP_TIME, hop = Math.floor(t), part = t < HOPS ? t - hop : 0;
+  const flip = hop % 2 === 0 && !calm.matches;
+  const lift = Math.sin(part * Math.PI) * (calm.matches ? 0.25 : flip ? 1.5 : 0.8);
+  const squash = calm.matches || t >= HOPS ? 0 : Math.max(0, 1 - Math.min(part, 1 - part) / 0.12) * 0.2;
+  const facing = player.face === LEFT ? LEFT : RIGHT;
+  const x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
+  const halo = ctx.createRadialGradient(x, y, 0, x, y, 2 * T);
+  halo.addColorStop(0, 'rgb(255 214 110 / .4)');
+  halo.addColorStop(1, 'rgb(255 214 110 / 0)');
+  ctx.fillStyle = halo;
+  ellipse(ctx, x, y, 2 * T);
+  ctx.fillStyle = 'rgb(0 0 0 / .3)';
+  ellipse(ctx, x, y + 12, 12 - lift * 3, 4 - lift);
+  ctx.save();
+  ctx.translate(x, y - lift * T + squash * 12);
+  ctx.scale((1 + squash) * (1 + lift * 0.15), (1 - squash) * (1 + lift * 0.15));
+  if (flip) ctx.rotate(part * Math.PI * 2 * (facing === LEFT ? -1 : 1));
+  drawHedgehog(facing, 0);
+  ctx.restore();
+}
+
+function drawFireworks() {
+  for (const p of party.petals) {
+    const t = (modeTime - p.at) / 1.5;
+    if (t <= 0 || t >= 1) continue;
+    const r = p.reach * ease(t * 1.3), a = p.turn + (calm.matches ? 0 : t * 7);
+    ctx.globalAlpha = 1 - t * t;
+    ctx.fillStyle = p.colour;
+    ctx.beginPath();
+    ctx.ellipse((p.x + 0.5 + Math.cos(p.angle) * r) * T, (p.y + 0.5 + Math.sin(p.angle) * r + t * t * 2.2) * T, 6, 3, a, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawClearScene() {
+  const w = COLS * T, h = ROWS * T, x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
+  // Golden light, strongest as the last berry is gathered.
+  const glow = ctx.createRadialGradient(x, y, 0, x, y, 15 * T);
+  const strength = (calm.matches ? 0.16 : 0.16 + 0.4 * (1 - clamp01(modeTime / 0.6))) * clamp01(modeTime / 0.08);
+  glow.addColorStop(0, `rgb(255 214 110 / ${strength.toFixed(3)})`);
+  glow.addColorStop(1, 'rgb(255 214 110 / 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+  drawFireworks();
+  const closing = clamp01((modeTime - CLEAR_TIME + 0.55) / 0.5);
+  if (closing) drawSpotlight(x, y, 25 * T * (1 - closing) ** 2, 1);
+  const line = posY(player) > ROWS / 2 ? 5 : 16;   // keep the text clear of the hedgehog
+  if (closing < 0.5) {
+    sceneText('Garden cleared!', line, 60, 0.5);
+    sceneText(`Night ${level} complete${apples < MAX_APPLES ? ', and you found an apple' : ''}`, line + 1.5, 24, 1, false);
+  }
+}
+
 function drawScene(time) {
   const scene = sceneMode();
   const x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
@@ -1275,6 +1411,8 @@ function drawScene(time) {
       sceneText('Game over', 10.6, 76, 1.2);
       sceneText(isRecord() ? `New best: ${score}` : `Score: ${score}`, 12.3, 26, 2, false);
     }
+  } else if (scene === 'clear') {
+    drawClearScene();
   } else if (scene === 'ready' && reopening && modeTime < 0.8) {
     const opened = modeTime / 0.8;
     drawSpotlight(x, y, (1 + 24 * opened * opened) * T, 0.95);
@@ -1405,18 +1543,21 @@ function draw(time) {
   ctx.setTransform(view.zoom, 0, 0, view.zoom, view.x, view.y);
   ctx.drawImage(garden, 0, 0);
   ctx.setTransform(scale * view.zoom, 0, 0, scale * view.zoom, view.x, view.y);
+  if (scene === 'clear' && mode !== 'title') drawBlooms();
   drawBurrows(time);
   drawItems(time);
   drawMouseSteps();
   if (mode !== 'title') {
     drawTrail();
-    if (!['caught', 'ending', 'over'].includes(scene)) drawMagnetPull(time);
-    if (!['caught', 'ending', 'over'].includes(scene) && !player.under) drawPlayer(time);
+    if (!['caught', 'ending', 'over', 'clear'].includes(scene)) drawMagnetPull(time);
+    if (!['caught', 'ending', 'over', 'clear'].includes(scene) && !player.under) drawPlayer(time);
     for (const h of hunters) {
+      if (scene === 'clear') { drawLeavingHunter(h, time); continue; }
       drawHunter(h, time);
       if (h.asleep) drawSnooze(h, time);
     }
     if (puff) drawSeeds(time);
+    if (scene === 'clear') drawHappyPlayer();
     if (scene === 'caught' || scene === 'ending') drawKnockedPlayer();
     // The darkness and text stay still while the camera moves underneath.
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -1434,7 +1575,6 @@ function draw(time) {
   };
   for (const p of popups) label(p.text, (p.x + 0.5) * T, (p.y + 0.2 - (1 - p.life) * 0.8) * T, 16);
   if (mode === 'ready') label(`Night ${level}`, COLS * T / 2, 12.2 * T, 34);
-  if (mode === 'clear') label('Garden cleared', COLS * T / 2, 12.2 * T, 34);
 }
 
 // ---------- Interface ----------
@@ -1511,6 +1651,13 @@ function primaryAction() {
   wakeAudio();
   if (mode === 'title' || mode === 'over') newGame();
   else if (mode === 'paused') togglePause();
+}
+/** Ends a scene early. The celebration waits a moment, so a late apple press does not cut it off. */
+function skipScene() {
+  if (mode === 'ending') setMode('over');
+  else if (mode === 'clear' && modeTime > 0.8) modeTime = Math.max(modeTime, CLEAR_TIME - 0.55);
+  else return mode === 'clear';
+  return true;
 }
 function togglePause() {
   if (mode === 'paused') {
@@ -1664,8 +1811,7 @@ window.addEventListener('keydown', e => {
   else if ((e.code === 'Space' || e.code === 'Enter') && e.target.tagName !== 'BUTTON') {
     e.preventDefault();
     if (!$('overlay').hidden) primaryAction();
-    else if (mode === 'ending') setMode('over');   // skip the scene
-    else dropApple();
+    else if (!skipScene()) dropApple();
   }
 });
 
@@ -1680,7 +1826,7 @@ onClick('musicBtn', toggleMusic);
 let swipe = null;
 const stageEl = $('stage');
 stageEl.addEventListener('pointerdown', e => {
-  if (mode === 'ending') { setMode('over'); return; }
+  if (skipScene()) return;
   if (mouse.on && e.pointerType === 'mouse') { dropApple(); return; }
   swipe = { x: e.clientX, y: e.clientY, tap: e.pointerType === 'touch' }; });
 stageEl.addEventListener('pointermove', e => {
