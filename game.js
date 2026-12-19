@@ -85,7 +85,49 @@ const MAZES = {
   meadow: { name: 'Meadow', seed: 12984733, gaps: 30, prefer: () => 1 },
 };
 let mazeId = 'random';
-let hunterCount = HUNTERS.length;   // hunters join in the order listed in HUNTERS
+let hunterCount = HUNTERS.length;   // the number chosen for Custom; hunters join in the order listed in HUNTERS
+
+// ---------- Difficulty ----------
+/* Everything is worked out from the night number:
+ *   hunters  how many are out
+ *   speed    tiles per second (the hedgehog runs at 6)
+ *   chase    seconds of hunting in every 24; the rest of the time they wander
+ *   curl     seconds a moonflower lasts
+ *   gaps     extra openings in a "New nightly" maze; fewer means fewer ways out */
+const STANDARD = {
+  lives: 3,
+  speed: n => Math.min(5.7, 3.5 + n * 0.3),
+  chase: n => 16 + Math.min(5, n),
+  curl: n => Math.max(3, 7 - n * 0.4),
+  gaps: n => Math.max(3, 8 - n),
+};
+const DIFFICULTIES = {
+  stroll: { ...STANDARD, name: 'Stroll', note: 'No hunters. Gather in peace: no lives to lose, no best score to beat.', hunters: () => 0, gaps: () => 14 },
+  easy: {
+    name: 'Easy', note: 'One slow hunter, two from night 3, and five lives.', lives: 5,
+    hunters: n => (n < 3 ? 1 : 2),
+    speed: n => Math.min(4.5, 2.8 + n * 0.2),
+    chase: n => 10 + Math.min(4, n),
+    curl: n => Math.max(5, 9 - n * 0.4),
+    gaps: n => Math.max(8, 14 - n),
+  },
+  normal: { ...STANDARD, name: 'Normal', note: 'Two hunters at first. Another joins every second night.', hunters: n => Math.min(4, 2 + Math.floor((n - 1) / 2)) },
+  hard: {
+    name: 'Hard', note: 'All four hunters from the start: quick, and they rarely rest.', lives: 3,
+    hunters: () => 4,
+    speed: n => Math.min(5.9, 4.25 + n * 0.25),
+    chase: n => 20 + Math.min(2, n),
+    curl: n => Math.max(2.5, 5.5 - n * 0.4),
+    gaps: n => Math.max(1, 5 - n),
+  },
+  custom: { ...STANDARD, name: 'Custom', note: 'Choose how many hunters are out every night.', hunters: () => hunterCount, gaps: () => 7 },
+};
+let difficulty = 'normal';
+const rules = () => DIFFICULTIES[difficulty];
+/** With no hunters there is nothing to lose: no lives, no apples, no best score. */
+const isPeaceful = () => rules().hunters(level) === 0;
+/** Each difficulty keeps its own best score. Custom uses the one from before difficulties existed. */
+const bestKey = () => (difficulty === 'custom' ? 'best' : `best.${difficulty}`);
 
 function seededRandom(seed) {
   return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -238,6 +280,7 @@ const sounds = {
     tone(392, 370, 0.22, 'sine', 0.06, 2.3);           // an owl, somewhere
     tone(392, 350, 0.55, 'sine', 0.06, 2.6);
   },
+  newcomer: () => { tone(392, 370, 0.25, 'sine', 0.08, 0.5); tone(392, 340, 0.6, 'sine', 0.08, 0.85); },   // a hoot in the dark
   clear: () => {
     [392, 523, 659, 784].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.09, i * 0.12));        // ta-ta-ta-taa
     [523, 659, 784, 1047].forEach(f => tone(f, f, 0.9, 'triangle', 0.045, 0.55));
@@ -334,22 +377,25 @@ let catcher = null, spines = [], nightfall = false, reopening = false;   // for 
 let party = null;   // for the garden-cleared scene
 let special = null, specialWait = 0, rush = 0, trail = [];
 let magnet = 0, flying = [], nextSpecial = 'sunflower', puff = null;   // flying berries are already scored, just still in the air
-try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
+let newcomer = null;   // the hunter joining tonight, if any
 
 const makeMover = (x, y) => ({ cx: x, cy: y, t: 0, dir: null });
 const posX = e => e.cx + (e.dir ? e.dir.x * e.t : 0);
 const posY = e => e.cy + (e.dir ? e.dir.y * e.t : 0);
 
 function newGame() {
-  score = 0; level = 1; lives = 3; apples = MAX_APPLES; nextLife = EXTRA_LIFE_EVERY;
+  score = 0; level = 1; lives = rules().lives; best = Number(recall(bestKey())) || 0; apples = MAX_APPLES; nextLife = EXTRA_LIFE_EVERY;
   startLevel();
 }
 
 function startLevel() {
   nightfall = reopening = false;
-  buildMaze(MAZES[mazeId]);
+  buildMaze(mazePlan());
   placeBurrows();
   composeSong();
+  const total = rules().hunters(level);
+  newcomer = level > 1 && total > rules().hunters(level - 1) ? HUNTERS[total - 1].kind : null;
+  if (newcomer) sounds.newcomer();
   berries = new Set();
   flowers = new Set(FLOWERS.map(([x, y]) => key(x, y)));
   open.forEach((o, k) => {
@@ -363,7 +409,7 @@ function startLevel() {
 function placeEveryone() {
   player = { ...makeMover(START.x, START.y), want: null, wantAt: 0, under: 0, face: RIGHT };
   burrowRest = [0, 0];
-  hunters = HUNTERS.slice(0, hunterCount).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null, asleep: 0 }));
+  hunters = HUNTERS.slice(0, rules().hunters(level)).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null, asleep: 0 }));
   apple = null; curl = 0; chain = 0; popups = [];
   special = null; specialWait = 5 + Math.random() * 4; rush = 0; trail = [];
   magnet = 0; flying = []; puff = null;
@@ -382,14 +428,14 @@ function addScore(points, x, y, label) {
   score += points;
   if (points >= 50) popScore();
   if (label) popups.push({ x, y, text: label, life: 1 });
-  if (score >= nextLife) {
+  if (score >= nextLife && !isPeaceful()) {
     nextLife += EXTRA_LIFE_EVERY;
     lives++;
     popups.push({ x: posX(player), y: posY(player) - 0.8, text: 'Extra life', life: 1.5 });
   }
-  if (score > best && hunterCount > 0) {   // a game without hunters is practice
+  if (score > best && !isPeaceful()) {   // a game without hunters is practice
     best = score;
-    try { localStorage.setItem('hedgerow.best', best); } catch { /* storage unavailable */ }
+    remember(bestKey(), best);
   }
   updateHud();
 }
@@ -538,7 +584,7 @@ function playerArrived(p) {
     addScore(10);
   } else if (flowers.delete(k)) {
     sounds.flower();
-    curl = Math.max(3, 7 - level * 0.4);
+    curl = rules().curl(level);
     chain = 0;
     addScore(50);
   }
@@ -599,7 +645,7 @@ function hunterTarget(h) {
   }
   if (apple && distancesFrom(apple.x, apple.y)[key(h.cx, h.cy)] <= 12) return apple;
   // Every so often the hunters lose the scent and wander.
-  if (clock % 24 > 16 + Math.min(5, level)) return null;
+  if (clock % 24 > rules().chase(level)) return null;
 
   const me = { x: player.cx, y: player.cy };
   const near = playerDist[key(h.cx, h.cy)];
@@ -644,7 +690,7 @@ function chooseHunterDir(h) {
 function hunterSpeed(h) {
   if (h.state === 'home') return 12;
   if (curl > 0) return 3.2;
-  const base = Math.min(5.7, 3.5 + level * 0.3);
+  const base = rules().speed(level);
   if (h.kind !== 'weasel') return base;
   return h.pace % 4 < 2.6 ? base * 1.25 : 0.8;
 }
@@ -710,6 +756,7 @@ function updateSpecial(dt) {
 }
 
 function dropApple() {
+  if (isPeaceful()) return;
   if (mode !== 'play' || apples < 1 || apple || player.under) return;
   // While climbing out of a burrow, drop the apple on the path ahead, where hunters can reach it.
   const inHole = !isOpen(player.cx, player.cy);
@@ -750,11 +797,12 @@ function update(dt) {
   modeTime += dt;
   popups = popups.filter(p => (p.life -= dt) > 0);
   trail = trail.filter(p => (p.life -= dt) > 0);
-  if (mode === 'ready' && modeTime > 1.6) setMode('play');
+  if (mode === 'ready' && modeTime > (newcomer ? 2.6 : 1.6)) setMode('play');
   else if (mode === 'ending' && modeTime > ENDING_TIME) setMode('over');
   else if (mode === 'caught' && modeTime > CAUGHT_TIME) {
     if (lives > 0) {
       reopening = true;
+      newcomer = null;
       placeEveryone();
     } else {
       nightfall = true;
@@ -1387,7 +1435,7 @@ function drawClearScene() {
   const line = posY(player) > ROWS / 2 ? 5 : 16;   // keep the text clear of the hedgehog
   if (closing < 0.5) {
     sceneText('Garden cleared!', line, 60, 0.5);
-    sceneText(`Night ${level} complete${apples < MAX_APPLES ? ', and you found an apple' : ''}`, line + 1.5, 24, 1, false);
+    sceneText(`Night ${level} complete${apples < MAX_APPLES && !isPeaceful() ? ', and you found an apple' : ''}`, line + 1.5, 24, 1, false);
   }
 }
 
@@ -1574,7 +1622,23 @@ function draw(time) {
     ctx.fillText(text, x, y);
   };
   for (const p of popups) label(p.text, (p.x + 0.5) * T, (p.y + 0.2 - (1 - p.life) * 0.8) * T, 16);
-  if (mode === 'ready') label(`Night ${level}`, COLS * T / 2, 12.2 * T, 34);
+  if (mode === 'ready') {
+    if (newcomer) {
+      ctx.save();
+      ctx.translate(COLS * T / 2, 9.8 * T);
+      const grow = calm.matches ? 2.4 : 2.4 * ease(modeTime / 0.6);
+      ctx.scale(grow, grow);
+      ctx.fillStyle = theme.ui.night;
+      ellipse(ctx, 0, 0, 23);
+      ctx.translate(-(DEN.x + 0.5) * T, -(DEN.y + 0.5) * T);
+      drawHunter({ ...makeMover(DEN.x, DEN.y), kind: newcomer, state: 'hunt', pace: 0 }, time);
+      ctx.restore();
+      ctx.strokeStyle = theme.ui.night;
+      ctx.fillStyle = theme.ui.moon;
+      label(`The ${newcomer} arrives`, COLS * T / 2, 13.9 * T, 22);
+    }
+    label(`Night ${level}`, COLS * T / 2, (newcomer ? 13 : 12.2) * T, 34);
+  }
 }
 
 // ---------- Interface ----------
@@ -1589,13 +1653,16 @@ function setIcon(id, on, label, shortcut) {
 /** One hedgehog per life; lost ones stay as faint outlines, and long rows become a count. */
 function showLives() {
   const row = $('lives');
-  if (row.dataset.lives === String(lives)) return;
-  row.dataset.lives = lives;
+  const slots = Math.max(rules().lives, lives);
+  const brief = slots > (matchMedia('(max-width: 520px)').matches ? 3 : 5);   // one icon and a number
+  const shown = `${lives}/${slots}/${brief}`;
+  if (row.dataset.lives === shown) return;
+  row.dataset.lives = shown;
   row.setAttribute('aria-label', `Lives: ${lives}`);
   const hog = gone => `<svg${gone ? ' class="gone"' : ''}><use href="#hedgehog"/></svg>`;
-  row.innerHTML = lives > 5
+  row.innerHTML = brief
     ? `${hog(false)}<b>&times;${lives}</b>`
-    : Array.from({ length: Math.max(3, lives) }, (_, i) => hog(i >= lives)).join('');
+    : Array.from({ length: slots }, (_, i) => hog(i >= lives)).join('');
 }
 
 /** One icon per apple you can carry; used ones stay as faint outlines. */
@@ -1614,9 +1681,10 @@ function popScore() {
 
 function updateHud() {
   $('score').textContent = score;
-  $('best').textContent = best;
+  $('bestLine').textContent = isPeaceful() ? 'Just for fun' : difficulty === 'custom' ? `Best ${best}` : `${rules().name} best ${best}`;
   $('level').textContent = level;
   $('bestLine').classList.toggle('record', isRecord());
+  $('lives').hidden = $('apples').hidden = isPeaceful();
   showLives();
   const left = berries.size + flowers.size;
   const done = gardenTotal && mode !== 'title' ? Math.round((1 - left / gardenTotal) * 100) : 0;
@@ -1627,13 +1695,13 @@ function updateHud() {
   $('pauseBtn').disabled = ['title', 'ending', 'over'].includes(mode);
 }
 
-const isRecord = () => hunterCount > 0 && score > 0 && score >= best;
+const isRecord = () => !isPeaceful() && score > 0 && score >= best;
 
 function updateOverlay() {
   const screens = {
-    title: ['Hedgerow', 'Gather every berry in the garden before the night hunters catch you.', 'Start'],
+    title: ['Hedgerow', `Gather every berry in the garden${isPeaceful() ? '' : ' before the night hunters catch you'}.`, 'Start'],
     paused: ['Paused', 'The garden is holding its breath.', 'Resume'],
-    over: [isRecord() ? 'A new best!' : 'Game over', `The ${catcher?.kind ?? 'night'} caught you on night ${level}. You scored ${score}.`, 'Play again'],
+    over: [isRecord() ? 'A new best!' : 'Game over', `The ${catcher?.kind ?? 'night'} caught you on night ${level}. You scored ${score}${difficulty === 'custom' ? '' : ` on ${rules().name}`}.`, 'Play again'],
   };
   const screen = screens[mode];
   $('overlay').hidden = !screen;
@@ -1644,7 +1712,8 @@ function updateOverlay() {
   $('help').hidden = mode === 'over';
   $('quitBtn').hidden = mode !== 'paused';
   // These cannot change in the middle of a game.
-  $('mazes').hidden = $('hunterCounts').hidden = $('burrowChoice').hidden = mode === 'paused';
+  $('mazes').hidden = $('difficulty').hidden = $('burrowChoice').hidden = mode === 'paused';
+  $('hunterCounts').hidden = mode === 'paused' || difficulty !== 'custom';
 }
 
 function primaryAction() {
@@ -1697,19 +1766,35 @@ function setTheme(id) {
   paintMazePreviews();
 }
 
+/** A new maze every night follows the difficulty; the named ones never change. */
+const mazePlan = () => (mazeId === 'random' ? { gaps: rules().gaps(level) } : MAZES[mazeId]);
+
 /** Picks the maze for the next game and shows it on the board behind the menu. */
 function setMaze(id) {
   mazeId = id;
   remember('maze', id);
-  buildMaze(MAZES[id]);
+  buildMaze(mazePlan());
   placeBurrows();
   berries.clear(); flowers.clear(); hunters = []; apple = null; special = null; trail = []; flying = []; magnet = 0; puff = null; nightfall = false;
   paintGarden();
 }
 
+function setDifficulty(id) {
+  difficulty = id;
+  remember('difficulty', id);
+  $('difficultyNote').textContent = rules().note;
+  $('hunterCounts').hidden = id !== 'custom';
+  if (mode !== 'title') return;   // after a game, the scoreboard keeps showing that game
+  lives = rules().lives;
+  best = Number(recall(bestKey())) || 0;
+  updateOverlay();
+  updateHud();
+}
+
 function setHunterCount(count) {
   hunterCount = Number(count);
   remember('hunters', count);
+  if (mode === 'title') { updateOverlay(); updateHud(); }
 }
 
 function setSteering(choice) {
@@ -1732,7 +1817,7 @@ function addChoice(group, id, name, picture, chosen, onPick) {
   input.checked = chosen;
   input.addEventListener('change', () => onPick(id));
   label.append(input, picture, name);
-  $(group).append(label);
+  $(group).insertBefore(label, $(group).querySelector('p'));
 }
 
 function buildPickers() {
@@ -1751,13 +1836,17 @@ function buildPickers() {
   for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
     addChoice('burrowChoice', id, name, '', burrowsOn === (id === 'on'), setBurrows);
   }
-  const savedCount = Number(recall('hunters'));
+  const savedCount = Number(recall('hunters', HUNTERS.length));
   if (Number.isInteger(savedCount) && savedCount >= 0 && savedCount <= HUNTERS.length) hunterCount = savedCount;
   ['None', 'Fox', '+ owl', '+ badger', '+ weasel'].forEach((name, count) => {
     const number = document.createElement('b');
     number.textContent = count;
     addChoice('hunterCounts', String(count), name, number, count === hunterCount, setHunterCount);
   });
+  // Players from before difficulties existed keep the number of hunters they had chosen.
+  const earlier = recall('hunters') ? (hunterCount ? 'custom' : 'stroll') : 'normal';
+  difficulty = Object.hasOwn(DIFFICULTIES, recall('difficulty')) ? recall('difficulty') : earlier;
+  for (const [id, d] of Object.entries(DIFFICULTIES)) addChoice('difficulty', id, d.name, '', id === difficulty, setDifficulty);
   for (const [id, m] of Object.entries(MAZES)) {
     m.preview = document.createElement('canvas');
     m.preview.width = COLS * 4;
@@ -1765,6 +1854,7 @@ function buildPickers() {
     if (m.seed) { buildMaze(m); m.tiles = open; }
     addChoice('mazes', id, m.name, m.preview, id === mazeId, setMaze);
   }
+  setDifficulty(difficulty);
   setMaze(mazeId);
   setTheme(themeId);
 }
