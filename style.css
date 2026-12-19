@@ -72,7 +72,7 @@ button[aria-pressed="true"] { color: var(--night); background: var(--dim); }
   touch-action: pan-y;
   border-radius: 14px;
 }
-#overlay[hidden], #help[hidden], fieldset[hidden] { display: none; }
+#overlay[hidden], #help[hidden], #quitBtn[hidden], fieldset[hidden] { display: none; }
 h1 {
   margin: 0;
   font-family: "Iowan Old Style", Palatino, Georgia, serif;
@@ -86,9 +86,12 @@ h1 {
 #help dt { font-weight: 600; }
 #help dd { margin: 0; color: var(--dim); }
 #startBtn { background: var(--berry); border-color: var(--berry); color: var(--onberry); font-weight: 700; font-size: 16px; padding: 11px 30px; }
+#quitBtn { margin-left: 8px; font-size: 16px; padding: 11px 18px; }
 #startBtn:hover { filter: brightness(1.1); }
 fieldset { margin: 18px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
 #themes { grid-template-columns: repeat(4, 1fr); }
+#burrowChoice { grid-template-columns: repeat(2, 1fr); }
+#hunterCounts { grid-template-columns: repeat(5, 1fr); }
 #mazes { grid-template-columns: repeat(3, 1fr); }
 legend { padding: 0 0 6px; font-size: 14px; font-weight: 600; }
 fieldset label {
@@ -106,6 +109,8 @@ fieldset label:hover { background: var(--hover); }
 fieldset label:has(:checked) { border-color: var(--berry); background: var(--soil); }
 fieldset label:has(:focus-visible) { outline: 2px solid var(--moon); outline-offset: 2px; }
 fieldset input { position: absolute; opacity: 0; pointer-events: none; }
+fieldset b { font-size: 20px; line-height: 1; }
+#hunterCounts label { font-size: 12px; white-space: nowrap; }
 fieldset i { width: 80%; height: 18px; border-radius: 4px; }
 fieldset canvas { width: 57px; height: 63px; border-radius: 4px; }
 #appleBtn { min-height: 44px; }

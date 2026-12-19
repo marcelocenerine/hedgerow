@@ -13,6 +13,7 @@ const UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT
 const DIRS = [UP, LEFT, DOWN, RIGHT];
 const EXTRA_LIFE_EVERY = 10000;
 const MAX_APPLES = 3;
+const SUN_LIFE = 7, SUN_RUSH = 5, SUN_BOOST = 1.6;   // seconds in bloom, seconds of speed, speed factor
 
 const HUNTERS = [
   { kind: 'fox', wait: 1 },     // follows you directly
@@ -78,6 +79,7 @@ const MAZES = {
   meadow: { name: 'Meadow', seed: 12984733, gaps: 30, prefer: () => 1 },
 };
 let mazeId = 'random';
+let hunterCount = HUNTERS.length;   // hunters join in the order listed in HUNTERS
 
 function seededRandom(seed) {
   return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -144,6 +146,46 @@ function distancesFrom(x, y) {
   return dist;
 }
 
+// ---------- Burrows ----------
+// Two pairs of holes set into hedge walls. Only the player and a chasing weasel can use them.
+const BURROW_COLOURS = ['#ffd23f', '#35d0f0'];
+const BURROW_TRIP = 0.5, BURROW_REST = 5;   // seconds underground, seconds closed afterwards
+let burrowsOn = true;
+let burrows = [];            // { x, y, pair, twin }
+let burrowRest = [0, 0];     // time left until each pair reopens
+
+const burrowAt = (x, y) => burrows.find(b => b.x === x && b.y === y);
+/** The corridor tiles on either side of a burrow. */
+const burrowDoors = b => DIRS.map(d => ({ x: b.x + d.x, y: b.y + d.y })).filter(p => isOpen(p.x, p.y));
+
+/** Picks four wall tiles, spread out and clear of the den and the start, with twins far apart. */
+function placeBurrows() {
+  burrows = [];
+  burrowRest = [0, 0];
+  if (!burrowsOn) return;
+  const { seed } = MAZES[mazeId];
+  const random = seed ? seededRandom(seed + 1) : Math.random;
+  const gap = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const spots = [];
+  for (let y = 1; y < ROWS - 1; y++) for (let x = 1; x < COLS - 1; x++) {
+    const spot = { x, y };
+    // Walls between two corridors sit where exactly one coordinate is odd.
+    if ((x + y) % 2 && !isOpen(x, y) && gap(spot, DEN) > 4 && gap(spot, START) > 3) spots.push(spot);
+  }
+  if (spots.length < 4) return;
+  let best = null, bestScore = -Infinity;
+  for (let i = 0; i < 300; i++) {
+    const p = Array.from({ length: 4 }, () => spots[Math.floor(random() * spots.length)]);
+    const apart = Math.min(gap(p[0], p[2]), gap(p[0], p[3]), gap(p[1], p[2]), gap(p[1], p[3]));
+    const twins = Math.min(gap(p[0], p[1]), gap(p[2], p[3]));
+    const value = Math.min(twins, 18) + Math.min(apart, 7) * 3 + random() * 3;
+    if (apart > 0 && twins > 0 && value > bestScore) { best = p; bestScore = value; }
+  }
+  if (!best) return;
+  burrows = best.map((p, i) => ({ ...p, pair: i >> 1 }));
+  burrows.forEach((b, i) => { b.twin = burrows[i ^ 1]; });
+}
+
 // ---------- Sound ----------
 let audio = null, muted = false;
 function tone(from, to, length, type = 'triangle', volume = 0.08, delay = 0) {
@@ -153,11 +195,14 @@ function tone(from, to, length, type = 'triangle', volume = 0.08, delay = 0) {
   osc.type = type;
   osc.frequency.setValueAtTime(from, t);
   osc.frequency.exponentialRampToValueAtTime(to, t + length);
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  // A short fade-in and a fade to true silence keep the sound from clicking.
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(volume, t + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0005, t + length);
+  gain.gain.linearRampToValueAtTime(0, t + length + 0.01);
   osc.connect(gain).connect(audio.destination);
   osc.start(t);
-  osc.stop(t + length);
+  osc.stop(t + length + 0.02);
 }
 function wakeAudio() {
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -165,16 +210,20 @@ function wakeAudio() {
   if (audio && audio.state === 'suspended') audio.resume();
 }
 const sounds = {
-  berry: () => tone(520 + rand(5) * 40, 700, 0.05, 'sine', 0.06),
+  berry: () => tone(440 + rand(4) * 30, 560, 0.13, 'sine', 0.035),
   flower: () => [330, 415, 494, 659].forEach((f, i) => tone(f, f * 1.02, 0.18, 'triangle', 0.08, i * 0.06)),
   bump: () => { tone(180, 90, 0.15, 'square', 0.06); tone(600, 1100, 0.15, 'sine', 0.08, 0.08); },
+  sunUp: () => [784, 988].forEach((f, i) => tone(f, f * 1.01, 0.14, 'sine', 0.07, i * 0.09)),
+  sun: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f * 1.03, 0.12, 'triangle', 0.09, i * 0.045)),
+  burrow: () => tone(420, 110, 0.22, 'sine', 0.12),
+  surface: () => tone(130, 480, 0.18, 'sine', 0.12),
   apple: () => tone(300, 140, 0.16, 'sine', 0.12),
   caught: () => [392, 311, 233].forEach((f, i) => tone(f, f * 0.85, 0.28, 'triangle', 0.1, i * 0.2)),
   clear: () => [392, 494, 440, 587, 784].forEach((f, i) => tone(f, f, 0.2, 'triangle', 0.09, i * 0.11)),
 };
 
 // ---------- Music ----------
-// Each night gets a newly composed loop: four chords, a plucked pattern, bouncing bass, light drums and a melody.
+// Each night gets a newly composed loop: four chords, a plucked pattern, bouncing bass and a melody.
 const SCALE = [67, 69, 72, 74, 76, 79, 81, 84];   // C major pentatonic, as MIDI notes
 const CHORDS = [[48, 52, 55], [53, 57, 60], [55, 59, 62], [57, 60, 64], [52, 55, 59]];
 const PLUCKS = [[0, 2, 1, 2, 0, 2, 1, 2], [0, 1, 2, 1, 0, 1, 2, 1], [0, 1, 2, 0, 1, 2, 1, 2]];
@@ -202,42 +251,13 @@ function musicNote(midi, time, length, type, volume) {
   const osc = audio.createOscillator(), gain = audio.createGain();
   osc.type = type;
   osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-  gain.gain.setValueAtTime(0.0001, time);
-  gain.gain.exponentialRampToValueAtTime(volume, time + 0.015);
-  gain.gain.exponentialRampToValueAtTime(0.0001, time + length);
+  gain.gain.setValueAtTime(0, time);
+  gain.gain.linearRampToValueAtTime(volume, time + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0005, time + length);
+  gain.gain.linearRampToValueAtTime(0, time + length + 0.01);
   osc.connect(gain).connect(music.bus);
   osc.start(time);
-  osc.stop(time + length);
-}
-
-/** A short drum hit: a falling thump, or a burst of filtered noise. */
-function drum(kind, time) {
-  const gain = audio.createGain();
-  const length = kind === 'kick' ? 0.13 : kind === 'snap' ? 0.1 : 0.035;
-  gain.gain.setValueAtTime(kind === 'kick' ? 0.13 : kind === 'snap' ? 0.05 : 0.02, time);
-  gain.gain.exponentialRampToValueAtTime(0.0001, time + length);
-  gain.connect(music.bus);
-  if (kind === 'kick') {
-    const osc = audio.createOscillator();
-    osc.frequency.setValueAtTime(140, time);
-    osc.frequency.exponentialRampToValueAtTime(45, time + length);
-    osc.connect(gain);
-    osc.start(time);
-    osc.stop(time + length);
-    return;
-  }
-  if (!music.noise) {
-    music.noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * 0.2), audio.sampleRate);
-    const data = music.noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  }
-  const source = audio.createBufferSource(), filter = audio.createBiquadFilter();
-  source.buffer = music.noise;
-  filter.type = 'highpass';
-  filter.frequency.value = kind === 'snap' ? 1800 : 7000;
-  source.connect(filter).connect(gain);
-  source.start(time);
-  source.stop(time + length);
+  osc.stop(time + length + 0.02);
 }
 
 /** Called every frame: fades the music in or out and schedules notes slightly ahead. */
@@ -246,7 +266,11 @@ function updateMusic() {
   if (!music.bus) {
     music.bus = audio.createGain();
     music.bus.gain.value = 0;
-    music.bus.connect(audio.destination);
+    // Rounds off the bright edge of the notes.
+    const soften = audio.createBiquadFilter();
+    soften.type = 'lowpass';
+    soften.frequency.value = 1800;
+    music.bus.connect(soften).connect(audio.destination);
   }
   const volume = music.on && !muted && (mode === 'ready' || mode === 'play') ? 1 : 0;
   if (volume !== music.volume) {
@@ -257,17 +281,14 @@ function updateMusic() {
 
   const now = audio.currentTime;
   if (music.next < now) music.next = now + 0.03;
-  const beat = 60 / (curl > 0 ? 176 : 138 + Math.min(20, level * 2)) / 2;   // eighth notes
-  while (music.next < now + 0.15) {
+  const beat = 60 / (curl > 0 || rush > 0 ? 176 : 138 + Math.min(20, level * 2)) / 2;   // eighth notes
+  while (music.next < now + 0.25) {
     const { chords, melody, pluck } = music.song;
     const i = music.step % 8, barNo = Math.floor(music.step / 8) % melody.length;
     const chord = chords[barNo % 4], t = music.next;
     // Bass bounces between the root and the fifth, with a pickup into the next bar.
     if (i % 2 === 0) musicNote(chord[i % 4 ? 2 : 0] - 12, t, beat * 1.3, 'triangle', 0.08);
     else if (i === 7) musicNote(chord[1] - 12, t, beat * 0.9, 'triangle', 0.06);
-    if (i % 4 === 0) drum('kick', t);
-    else if (i % 4 === 2) drum('snap', t);
-    else drum('hat', t);
     musicNote(chord[pluck[i]] + 12, t, beat * 0.9, 'sine', 0.03);
     if (melody[barNo][i]) musicNote(melody[barNo][i], t, beat * 1.4, 'triangle', 0.05);
     music.step = (music.step + 1) % 64;
@@ -283,6 +304,7 @@ let score = 0, level = 1, lives = 3, apples = 2, best = 0, nextLife = EXTRA_LIFE
 let berries = new Set(), flowers = new Set();
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
+let sunflower = null, sunWait = 0, rush = 0, trail = [];
 try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
 
 const makeMover = (x, y) => ({ cx: x, cy: y, t: 0, dir: null });
@@ -296,6 +318,7 @@ function newGame() {
 
 function startLevel() {
   buildMaze(MAZES[mazeId]);
+  placeBurrows();
   composeSong();
   berries = new Set();
   flowers = new Set(FLOWERS.map(([x, y]) => key(x, y)));
@@ -307,9 +330,11 @@ function startLevel() {
 }
 
 function placeEveryone() {
-  player = { ...makeMover(START.x, START.y), want: null, face: RIGHT };
-  hunters = HUNTERS.map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0 }));
+  player = { ...makeMover(START.x, START.y), want: null, wantAt: 0, under: 0, face: RIGHT };
+  burrowRest = [0, 0];
+  hunters = HUNTERS.slice(0, hunterCount).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null }));
   apple = null; curl = 0; chain = 0; popups = [];
+  sunflower = null; sunWait = 5 + Math.random() * 4; rush = 0; trail = [];
   playerDist = distancesFrom(START.x, START.y);
   setMode('ready');
 }
@@ -329,7 +354,7 @@ function addScore(points, x, y, label) {
     lives++;
     popups.push({ x: posX(player), y: posY(player) - 0.8, text: 'Extra life', life: 1.5 });
   }
-  if (score > best) {
+  if (score > best && hunterCount > 0) {   // a game without hunters is practice
     best = score;
     try { localStorage.setItem('hedgerow.best', best); } catch { /* storage unavailable */ }
   }
@@ -363,8 +388,31 @@ function turnAround(e) {
   e.dir = DIRS.find(d => opposite(d, e.dir));
 }
 
+/** A burrow needs a fresh key press or swipe, so nobody falls in while just running along. */
+function entersBurrow(p) {
+  const b = burrowAt(p.cx + p.want.x, p.cy + p.want.y);
+  return b && burrowRest[b.pair] <= 0 && clock - p.wantAt < 0.45;
+}
+
+function surface(p) {
+  const { twin, pair } = burrowAt(p.cx, p.cy);
+  p.cx = twin.x;
+  p.cy = twin.y;
+  p.t = 0;
+  p.under = 0;
+  burrowRest[pair] = BURROW_REST;
+  playerDist = distancesFrom(p.cx, p.cy);
+  // Come out the way the player is steering if possible, otherwise on the side with more room.
+  const exits = DIRS.filter(d => isOpen(p.cx + d.x, p.cy + d.y));
+  const room = d => Math.min(...hunters.filter(h => h.state === 'hunt' && !h.under)
+    .map(h => Math.hypot(posX(h) - p.cx - d.x, posY(h) - p.cy - d.y)), 99);
+  p.dir = exits.includes(p.want) ? p.want : exits.reduce((a, b) => (room(b) > room(a) ? b : a));
+  p.want = p.face = p.dir;
+  sounds.surface();
+}
+
 function choosePlayerDir(p) {
-  if (p.want && isOpen(p.cx + p.want.x, p.cy + p.want.y)) p.dir = p.want;
+  if (p.want && (isOpen(p.cx + p.want.x, p.cy + p.want.y) || entersBurrow(p))) p.dir = p.want;
   else if (p.dir && !isOpen(p.cx + p.dir.x, p.cy + p.dir.y)) p.dir = null;
   if (p.dir) p.face = p.dir;
 }
@@ -372,6 +420,23 @@ function choosePlayerDir(p) {
 function playerArrived(p) {
   playerDist = distancesFrom(p.cx, p.cy);
   const k = key(p.cx, p.cy);
+  const burrow = burrowAt(p.cx, p.cy);
+  if (burrow) {
+    p.under = BURROW_TRIP;
+    p.dir = null;
+    sounds.burrow();
+    // A weasel close behind goes down after the player.
+    for (const h of hunters) {
+      if (h.kind === 'weasel' && h.state === 'hunt' && !h.under && playerDist[key(h.cx, h.cy)] <= 10) h.follow = { burrow, life: 8 };
+    }
+    return true;
+  }
+  if (sunflower && sunflower.x === p.cx && sunflower.y === p.cy) {
+    sunflower = null;
+    rush = SUN_RUSH;
+    sounds.sun();
+    addScore(100, p.cx, p.cy - 0.5, 'Super speed');
+  }
   if (berries.delete(k)) {
     sounds.berry();
     addScore(10);
@@ -392,6 +457,10 @@ function playerArrived(p) {
 // ---------- Hunters ----------
 function hunterTarget(h) {
   if (h.state === 'home') return DEN;
+  if (h.follow) {
+    const dist = distancesFrom(h.cx, h.cy);
+    return burrowDoors(h.follow.burrow).reduce((a, b) => (dist[key(b.x, b.y)] < dist[key(a.x, a.y)] ? b : a));
+  }
   if (apple && distancesFrom(apple.x, apple.y)[key(h.cx, h.cy)] <= 12) return apple;
   // Every so often the hunters lose the scent and wander.
   if (clock % 24 > 16 + Math.min(5, level)) return null;
@@ -418,9 +487,14 @@ function chooseHunterDir(h) {
     h.dir = null;
     return;
   }
+  if (h.follow && h.state === 'hunt' && curl <= 0) {
+    const { x, y } = h.follow.burrow;
+    const down = DIRS.find(d => h.cx + d.x === x && h.cy + d.y === y);
+    if (down) { h.dir = down; return; }
+  }
   let options = DIRS.filter(d => isOpen(h.cx + d.x, h.cy + d.y));
   const onward = options.filter(d => !opposite(d, h.dir));
-  if (h.state !== 'home' && onward.length) options = onward;
+  if (h.state !== 'home' && !h.follow && onward.length) options = onward;
 
   const fleeing = h.state === 'hunt' && curl > 0;
   const target = fleeing ? null : hunterTarget(h);
@@ -447,9 +521,22 @@ function updateHunter(h, dt) {
     return;
   }
   h.pace += dt;
+  if (h.under > 0) {
+    h.under -= dt;
+    if (h.under > 0) return;
+    const { twin } = burrowAt(h.cx, h.cy);
+    h.cx = twin.x;
+    h.cy = twin.y;
+    h.under = 0;
+  }
+  if (h.follow && (h.follow.life -= dt) <= 0) h.follow = null;
   advance(h, hunterSpeed(h) * dt, chooseHunterDir, e => {
     if (e.state === 'home' && e.cx === DEN.x && e.cy === DEN.y) {
       e.state = 'den'; e.timer = 3; e.dir = null;
+      return true;
+    }
+    if (e.state === 'hunt' && e.follow && burrowAt(e.cx, e.cy) === e.follow.burrow) {
+      e.under = BURROW_TRIP; e.follow = null; e.dir = null;
       return true;
     }
     return false;
@@ -457,17 +544,41 @@ function updateHunter(h, dt) {
 }
 
 // ---------- Rules ----------
+/** Blooms a sunflower now and then, a fair distance from the player, for a few seconds. */
+function updateSunflower(dt) {
+  rush = Math.max(0, rush - dt);
+  if (sunflower) {
+    if ((sunflower.life -= dt) <= 0) sunflower = null;
+    return;
+  }
+  // The wait for the next one starts once the last one is gone and its boost is over.
+  if (rush > 0 || (sunWait -= dt) > 0) return;
+  const spots = [];
+  playerDist.forEach((d, k) => {
+    if (open[k] && d >= 7 && d <= 18 && !flowers.has(k) && k !== key(DEN.x, DEN.y)) spots.push(k);
+  });
+  if (!spots.length) return;
+  const k = spots[rand(spots.length)];
+  sunflower = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE };
+  sunWait = 8 + Math.random() * 6;
+  sounds.sunUp();
+}
+
 function dropApple() {
-  if (mode !== 'play' || apples < 1 || apple) return;
+  if (mode !== 'play' || apples < 1 || apple || player.under) return;
+  // While climbing out of a burrow, drop the apple on the path ahead, where hunters can reach it.
+  const inHole = !isOpen(player.cx, player.cy);
+  if (inHole && !player.dir) return;
   apples--;
-  apple = { x: player.cx, y: player.cy, life: 6, bitten: false };
+  apple = { x: player.cx + (inHole ? player.dir.x : 0), y: player.cy + (inHole ? player.dir.y : 0), life: 6, bitten: false };
   sounds.apple();
   updateHud();
 }
 
 function checkContacts() {
+  if (player.under) return;
   for (const h of hunters) {
-    if (h.state !== 'hunt') continue;
+    if (h.state !== 'hunt' || h.under) continue;
     if (Math.hypot(posX(h) - posX(player), posY(h) - posY(player)) > 0.7) continue;
     if (curl > 0) {
       chain++;
@@ -475,6 +586,7 @@ function checkContacts() {
       sounds.bump();
       addScore(points, posX(h), posY(h), `+${points}`);
       h.state = 'home';
+      h.follow = null;
       if (h.cx === DEN.x && h.cy === DEN.y && !h.t) { h.state = 'den'; h.timer = 3; h.dir = null; }
     } else {
       lives--;
@@ -488,6 +600,7 @@ function checkContacts() {
 function update(dt) {
   modeTime += dt;
   popups = popups.filter(p => (p.life -= dt) > 0);
+  trail = trail.filter(p => (p.life -= dt) > 0);
   if (mode === 'ready' && modeTime > 1.6) setMode('play');
   else if (mode === 'caught' && modeTime > 1.5) {
     if (lives > 0) placeEveryone(); else setMode('over');
@@ -502,8 +615,17 @@ function update(dt) {
   curl = Math.max(0, curl - dt);
   if (apple && (apple.life -= dt) <= 0) apple = null;
 
-  if (player.dir && opposite(player.want, player.dir)) { turnAround(player); player.face = player.dir; }
-  advance(player, (curl > 0 ? 7 : 6) * dt, choosePlayerDir, playerArrived);
+  updateSunflower(dt);
+  burrowRest = burrowRest.map(t => Math.max(0, t - dt));
+  if (player.under) {
+    player.under = Math.max(0, player.under - dt);
+    if (!player.under) surface(player);
+  } else {
+    // No turning back into a burrow while climbing out of it.
+    if (player.dir && opposite(player.want, player.dir) && isOpen(player.cx, player.cy)) { turnAround(player); player.face = player.dir; }
+    advance(player, (curl > 0 ? 7 : 6) * (rush > 0 ? SUN_BOOST : 1) * dt, choosePlayerDir, playerArrived);
+    if (rush > 0 && player.dir) trail.push({ x: posX(player), y: posY(player), life: 0.35 });
+  }
   if (mode !== 'play') return;
   for (const h of hunters) updateHunter(h, dt);
   checkContacts();
@@ -596,6 +718,33 @@ function spikes(count, inner, outer, colour) {
   ctx.fill();
 }
 
+function drawBurrows(time) {
+  for (const b of burrows) {
+    const x = (b.x + 0.5) * T, y = (b.y + 0.5) * T, rest = burrowRest[b.pair];
+    ctx.fillStyle = '#5b4030';
+    ellipse(ctx, x, y, 16, 15);
+    ctx.fillStyle = rest > 0 ? '#7a5a44' : '#0a0e18';
+    ellipse(ctx, x, y, 10, 9);
+    ctx.save();
+    ctx.strokeStyle = BURROW_COLOURS[b.pair];
+    ctx.lineWidth = 3;
+    // The second pair has a dashed rim, so the pairs differ by more than colour.
+    if (b.pair) ctx.setLineDash([5, 3.4]);
+    ctx.globalAlpha = rest > 0 ? 0.3 : 0.85 + Math.sin(time * 4) * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 11.5, 10.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    if (rest > 0) {
+      // The rim fills back in as the burrow reopens.
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 11.5, 10.5, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - rest / BURROW_REST));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 function drawItems(time) {
   for (const k of berries) {
     const x = (k % COLS + 0.5) * T, y = (Math.floor(k / COLS) + 0.5) * T;
@@ -616,6 +765,30 @@ function drawItems(time) {
     ellipse(ctx, 0, 0, 3.2);
     ctx.restore();
   }
+  if (sunflower) {
+    ctx.save();
+    ctx.translate((sunflower.x + 0.5) * T, (sunflower.y + 0.5) * T);
+    ctx.fillStyle = 'rgb(255 196 40 / .28)';
+    ellipse(ctx, 0, 0, 19 + Math.sin(time * 6) * 2);
+    const grow = Math.min(1, (SUN_LIFE - sunflower.life) * 4);
+    ctx.scale(grow, grow);
+    // One petal falls every 0.7 seconds, so the petals show the time left.
+    const petals = Math.ceil(sunflower.life / SUN_LIFE * 10);
+    for (let i = 0; i < petals; i++) {
+      ctx.save();
+      ctx.rotate(i * Math.PI / 5);
+      ctx.fillStyle = '#9a5200';
+      ellipse(ctx, 0, -10, 4.4, 6.6);
+      ctx.fillStyle = '#ffc21f';
+      ellipse(ctx, 0, -10, 3.2, 5.4);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#5a3216';
+    ellipse(ctx, 0, 0, 6.4);
+    ctx.fillStyle = '#8a5426';
+    ellipse(ctx, 0, 0, 3.2);
+    ctx.restore();
+  }
   if (apple) {
     const x = (apple.x + 0.5) * T, y = (apple.y + 0.5) * T;
     ctx.fillStyle = theme.apple;
@@ -623,6 +796,14 @@ function drawItems(time) {
     ellipse(ctx, x + 3, y + 1, 6, 7);
     ctx.fillStyle = '#6b4a35';
     ctx.fillRect(x - 1, y - 10, 2, 6);
+  }
+}
+
+function drawTrail() {
+  for (const p of trail) {
+    // Thins out during the last second of the boost as a warning.
+    ctx.fillStyle = `rgb(255 178 20 / ${(p.life * (rush > 1 ? 0.75 : 0.35)).toFixed(3)})`;
+    ellipse(ctx, (p.x + 0.5) * T, (p.y + 0.5) * T, 4 + p.life * 24);
   }
 }
 
@@ -667,6 +848,7 @@ function drawPlayer(time) {
 }
 
 function drawHunter(h, time) {
+  if (h.under) return;
   if (h.state === 'den') {
     if (h.timer < 1 && mode === 'play') {
       ctx.fillStyle = 'rgb(243 236 210 / .5)';
@@ -766,9 +948,11 @@ function draw(time) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(garden, 0, 0);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  drawBurrows(time);
   drawItems(time);
   if (mode !== 'title') {
-    if (mode !== 'over') drawPlayer(time);
+    drawTrail();
+    if (mode !== 'over' && !player.under) drawPlayer(time);
     for (const h of hunters) drawHunter(h, time);
   }
   ctx.textAlign = 'center';
@@ -809,7 +993,9 @@ function updateOverlay() {
   $('message').textContent = screen[1];
   $('startBtn').textContent = screen[2];
   $('help').hidden = mode === 'over';
-  $('mazes').hidden = mode === 'paused';   // a maze cannot change mid-night
+  $('quitBtn').hidden = mode !== 'paused';
+  // These cannot change in the middle of a game.
+  $('mazes').hidden = $('hunterCounts').hidden = $('burrowChoice').hidden = mode === 'paused';
 }
 
 function primaryAction() {
@@ -858,8 +1044,20 @@ function setMaze(id) {
   mazeId = id;
   remember('maze', id);
   buildMaze(MAZES[id]);
-  berries.clear(); flowers.clear(); hunters = []; apple = null;
+  placeBurrows();
+  berries.clear(); flowers.clear(); hunters = []; apple = null; sunflower = null; trail = [];
   paintGarden();
+}
+
+function setHunterCount(count) {
+  hunterCount = Number(count);
+  remember('hunters', count);
+}
+
+function setBurrows(choice) {
+  burrowsOn = choice === 'on';
+  remember('burrows', choice);
+  placeBurrows();
 }
 
 function addChoice(group, id, name, picture, chosen, onPick) {
@@ -881,6 +1079,17 @@ function buildPickers() {
     swatch.style.background = `linear-gradient(90deg, ${t.ui.soil} 34%, ${t.top} 34% 67%, ${t.ui.berry} 67%)`;
     addChoice('themes', id, t.name, swatch, id === themeId, setTheme);
   }
+  burrowsOn = recall('burrows') !== 'off';
+  for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
+    addChoice('burrowChoice', id, name, '', burrowsOn === (id === 'on'), setBurrows);
+  }
+  const savedCount = Number(recall('hunters'));
+  if (Number.isInteger(savedCount) && savedCount >= 0 && savedCount <= HUNTERS.length) hunterCount = savedCount;
+  ['None', 'Fox', '+ owl', '+ badger', '+ weasel'].forEach((name, count) => {
+    const number = document.createElement('b');
+    number.textContent = count;
+    addChoice('hunterCounts', String(count), name, number, count === hunterCount, setHunterCount);
+  });
   for (const [id, m] of Object.entries(MAZES)) {
     m.preview = document.createElement('canvas');
     m.preview.width = COLS * 4;
@@ -914,13 +1123,17 @@ const KEYS = {
   ArrowUp: UP, KeyW: UP, ArrowDown: DOWN, KeyS: DOWN,
   ArrowLeft: LEFT, KeyA: LEFT, ArrowRight: RIGHT, KeyD: RIGHT,
 };
-function steer(dir) { if (player) player.want = dir; }
+function steer(dir, held = false) {
+  if (!player) return;
+  player.want = dir;
+  if (!held) player.wantAt = clock;
+}
 
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   // Let the arrow keys and Space work the theme and maze pickers when one has focus.
   if (e.target.tagName === 'INPUT' && !$('overlay').hidden && (e.code.startsWith('Arrow') || e.code === 'Space')) return;
-  if (KEYS[e.code]) { e.preventDefault(); steer(KEYS[e.code]); return; }
+  if (KEYS[e.code]) { e.preventDefault(); steer(KEYS[e.code], e.repeat); return; }
   if (e.repeat) return;
   if (audio) wakeAudio();
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
@@ -937,6 +1150,7 @@ window.addEventListener('keydown', e => {
 const onClick = (id, fn) => $(id).addEventListener('click', e => { fn(); e.currentTarget.blur(); });
 onClick('startBtn', primaryAction);
 onClick('pauseBtn', togglePause);
+onClick('quitBtn', () => setMode('title'));
 onClick('muteBtn', toggleMute);
 onClick('musicBtn', toggleMusic);
 onClick('appleBtn', dropApple);
