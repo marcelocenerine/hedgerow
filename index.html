@@ -9,16 +9,48 @@
 <body>
   <main id="game">
     <header id="hud">
-      <div class="stat"><span>Score</span><b id="score">0</b></div>
-      <div class="stat"><span>Best</span><b id="best">0</b></div>
-      <div class="stat"><span>Night</span><b id="level">1</b></div>
-      <div class="stat"><span>Lives</span><b id="lives">3</b></div>
-      <div class="tools">
-        <button id="pauseBtn" type="button">Pause</button>
-        <button id="musicBtn" type="button">Music on</button>
-        <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
+      <div class="points">
+        <b id="score" aria-label="Score">0</b>
+        <span id="bestLine">Best <span id="best">0</span></span>
       </div>
+      <div class="night">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.6 8.6 0 1 1 9.4 4a7 7 0 0 0 10.6 10.6z"/></svg>
+        <span>Night <b id="level">1</b></span>
+      </div>
+      <div id="lives" role="img"></div>
+      <div class="tools">
+        <button id="pauseBtn" class="icon" type="button" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="when-on" d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4"/>
+            <path class="when-off solid" d="M8 5.5v13l11-6.5z"/>
+          </svg>
+        </button>
+        <button id="musicBtn" class="icon" type="button" aria-label="Turn music off">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 17.5V6l10-2v11.5"/>
+            <ellipse class="solid" cx="6.6" cy="17.5" rx="2.5" ry="2"/>
+            <ellipse class="solid" cx="16.6" cy="15.5" rx="2.5" ry="2"/>
+            <path class="when-off" d="M3.5 3.5l17 17"/>
+          </svg>
+        </button>
+        <button id="muteBtn" class="icon" type="button" aria-label="Mute all sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="solid" d="M3.5 9.5h3.5l5-4.5v14l-5-4.5H3.5z"/>
+            <path class="when-on" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.5a7.8 7.8 0 0 1 0 11"/>
+            <path class="when-off" d="M16 9.5l5 5M21 9.5l-5 5"/>
+          </svg>
+        </button>
+      </div>
+      <div id="progress" role="progressbar" aria-label="Garden gathered" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     </header>
+
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="hedgehog" viewBox="0 0 28 18">
+        <path fill="#a8794f" d="M3 17l-2-4 3-1-2-4h4L5 4l4 1 1-4 3 3 3-3 1 4h3l-1 4 4 8z"/>
+        <path fill="#f0d3ab" d="M17 8c4 1 7 4 9.5 5.6.5 1.9-1.5 3.4-3.5 3.4h-6c-2-3-2-6 0-9z"/>
+        <circle cx="20.3" cy="12" r="1.1" fill="#1a1420"/><circle cx="26.3" cy="14" r="1.5" fill="#1a1420"/>
+      </symbol>
+    </svg>
 
     <div id="stage">
       <canvas id="board" aria-label="Hedge maze game board"></canvas>

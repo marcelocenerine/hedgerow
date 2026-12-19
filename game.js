@@ -301,7 +301,7 @@ let mode = 'title';   // title | ready | play | caught | clear | over | paused
 let pausedFrom = 'play';
 let modeTime = 0, clock = 0;
 let score = 0, level = 1, lives = 3, apples = 2, best = 0, nextLife = EXTRA_LIFE_EVERY;
-let berries = new Set(), flowers = new Set();
+let berries = new Set(), flowers = new Set(), gardenTotal = 0;
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
 let sunflower = null, sunWait = 0, rush = 0, trail = [];
@@ -325,6 +325,7 @@ function startLevel() {
   open.forEach((o, k) => {
     if (o && !flowers.has(k) && k !== key(DEN.x, DEN.y) && k !== key(START.x, START.y)) berries.add(k);
   });
+  gardenTotal = berries.size + flowers.size;
   paintGarden();
   placeEveryone();
 }
@@ -348,6 +349,7 @@ function setMode(next) {
 
 function addScore(points, x, y, label) {
   score += points;
+  if (points >= 50) popScore();
   if (label) popups.push({ x, y, text: label, life: 1 });
   if (score >= nextLife) {
     nextLife += EXTRA_LIFE_EVERY;
@@ -642,6 +644,7 @@ function resize() {
   const cssW = Math.max(1, Math.floor(COLS * T * fit)), cssH = Math.max(1, Math.floor(ROWS * T * fit));
   const dpr = window.devicePixelRatio || 1;
   canvas.style.width = `${cssW}px`;
+  $('hud').style.maxWidth = `${Math.max(cssW, 340)}px`;   // line the scoreboard up with the board
   canvas.style.height = `${cssH}px`;
   canvas.width = Math.round(cssW * dpr);
   canvas.height = Math.round(cssH * dpr);
@@ -971,13 +974,44 @@ function draw(time) {
 }
 
 // ---------- Interface ----------
+/** Switches an icon button between its two drawings and keeps its label and tooltip in step. */
+function setIcon(id, on, label, shortcut) {
+  const button = $(id);
+  button.classList.toggle('off', !on);
+  button.setAttribute('aria-label', label);
+  button.title = `${label} (${shortcut})`;
+}
+
+/** One hedgehog per life; lost ones stay as faint outlines, and long rows become a count. */
+function showLives() {
+  const row = $('lives');
+  if (row.dataset.lives === String(lives)) return;
+  row.dataset.lives = lives;
+  row.setAttribute('aria-label', `Lives: ${lives}`);
+  const hog = gone => `<svg${gone ? ' class="gone"' : ''}><use href="#hedgehog"/></svg>`;
+  row.innerHTML = lives > 5
+    ? `${hog(false)}<b>&times;${lives}</b>`
+    : Array.from({ length: Math.max(3, lives) }, (_, i) => hog(i >= lives)).join('');
+}
+
+function popScore() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('score').animate([{ transform: 'scale(1.18)', color: theme.ui.berry }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+}
+
 function updateHud() {
   $('score').textContent = score;
   $('best').textContent = best;
   $('level').textContent = level;
-  $('lives').textContent = lives;
+  $('bestLine').classList.toggle('record', hunterCount > 0 && score > 0 && score >= best);
+  showLives();
+  const left = berries.size + flowers.size;
+  const done = gardenTotal && mode !== 'title' ? Math.round((1 - left / gardenTotal) * 100) : 0;
+  $('progress').setAttribute('aria-valuenow', done);
+  $('progress').firstElementChild.style.width = `${done}%`;
   $('apples').textContent = apples;
-  $('pauseBtn').textContent = mode === 'paused' ? 'Resume' : 'Pause';
+  setIcon('pauseBtn', mode !== 'paused', mode === 'paused' ? 'Resume' : 'Pause', 'P');
+  $('pauseBtn').disabled = mode === 'title' || mode === 'over';
 }
 
 function updateOverlay() {
@@ -1018,16 +1052,17 @@ function togglePause() {
 }
 function toggleMute() {
   muted = !muted;
-  $('muteBtn').setAttribute('aria-pressed', muted);
+  showSoundState();
 }
 
 function toggleMusic() {
   music.on = !music.on;
   try { localStorage.setItem('hedgerow.music', music.on ? 'on' : 'off'); } catch { /* storage unavailable */ }
-  showMusicState();
+  showSoundState();
 }
-function showMusicState() {
-  $('musicBtn').textContent = music.on ? 'Music on' : 'Music off';
+function showSoundState() {
+  setIcon('musicBtn', music.on, music.on ? 'Turn music off' : 'Turn music on', 'N');
+  setIcon('muteBtn', !muted, muted ? 'Unmute all sound' : 'Mute all sound', 'M');
 }
 
 // ---------- Theme and maze pickers ----------
@@ -1187,5 +1222,5 @@ buildPickers();
 resize();
 updateOverlay();
 updateHud();
-showMusicState();
+showSoundState();
 requestAnimationFrame(frame);
