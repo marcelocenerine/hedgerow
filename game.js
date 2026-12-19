@@ -13,6 +13,8 @@ const UP = { x: 0, y: -1 }, DOWN = { x: 0, y: 1 }, LEFT = { x: -1, y: 0 }, RIGHT
 const DIRS = [UP, LEFT, DOWN, RIGHT];
 const EXTRA_LIFE_EVERY = 10000;
 const MAX_APPLES = 3;
+const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
+const CAUGHT_PACE = 2.5 / CAUGHT_TIME;                 // the catch is drawn on a 2.5 s timeline, played at this speed
 const SUN_LIFE = 7, SUN_RUSH = 5, SUN_BOOST = 1.6;   // seconds in bloom, seconds of speed, speed factor
 
 const HUNTERS = [
@@ -218,7 +220,18 @@ const sounds = {
   burrow: () => tone(420, 110, 0.22, 'sine', 0.12),
   surface: () => tone(130, 480, 0.18, 'sine', 0.12),
   apple: () => tone(300, 140, 0.16, 'sine', 0.12),
-  caught: () => [392, 311, 233].forEach((f, i) => tone(f, f * 0.85, 0.28, 'triangle', 0.1, i * 0.2)),
+  caught: () => {
+    tone(170, 42, 0.4, 'sine', 0.22);                  // impact
+    tone(280, 900, 0.4 / CAUGHT_PACE, 'triangle', 0.07, 0.3 / CAUGHT_PACE);        // up in the air
+    tone(900, 150, 0.55 / CAUGHT_PACE, 'triangle', 0.07, 0.72 / CAUGHT_PACE);      // and down again
+    tone(120, 45, 0.3, 'sine', 0.2, 1.3 / CAUGHT_PACE);              // landing
+  },
+  gameOver: () => {
+    [294, 277, 220, 147].forEach((f, i) => tone(f, f * 0.98, 0.75, 'triangle', 0.09, 0.2 + i * 0.42));
+    tone(73, 70, 1.8, 'sine', 0.14, 1.5);
+    tone(392, 370, 0.22, 'sine', 0.06, 2.3);           // an owl, somewhere
+    tone(392, 350, 0.55, 'sine', 0.06, 2.6);
+  },
   clear: () => [392, 494, 440, 587, 784].forEach((f, i) => tone(f, f, 0.2, 'triangle', 0.09, i * 0.11)),
 };
 
@@ -297,13 +310,14 @@ function updateMusic() {
 }
 
 // ---------- State ----------
-let mode = 'title';   // title | ready | play | caught | clear | over | paused
+let mode = 'title';   // title | ready | play | caught | ending | clear | over | paused
 let pausedFrom = 'play';
 let modeTime = 0, clock = 0;
 let score = 0, level = 1, lives = 3, apples = 2, best = 0, nextLife = EXTRA_LIFE_EVERY;
 let berries = new Set(), flowers = new Set(), gardenTotal = 0;
 let player, hunters = [], apple = null, curl = 0, chain = 0, popups = [];
 let playerDist = [];
+let catcher = null, spines = [], nightfall = false, reopening = false;   // for the catch and game-over scenes
 let sunflower = null, sunWait = 0, rush = 0, trail = [];
 try { best = Number(localStorage.getItem('hedgerow.best')) || 0; } catch { /* storage unavailable */ }
 
@@ -317,6 +331,7 @@ function newGame() {
 }
 
 function startLevel() {
+  nightfall = reopening = false;
   buildMaze(MAZES[mazeId]);
   placeBurrows();
   composeSong();
@@ -593,6 +608,9 @@ function checkContacts() {
     } else {
       lives--;
       sounds.caught();
+      catcher = h;
+      spines = Array.from({ length: 16 }, (_, i) => ({ angle: i / 16 * Math.PI * 2 + Math.random() * 0.3, speed: 2.5 + Math.random() * 3 }));
+      if (navigator.vibrate) navigator.vibrate(lives ? 120 : [120, 80, 260]);
       setMode('caught');
       return;
     }
@@ -604,8 +622,16 @@ function update(dt) {
   popups = popups.filter(p => (p.life -= dt) > 0);
   trail = trail.filter(p => (p.life -= dt) > 0);
   if (mode === 'ready' && modeTime > 1.6) setMode('play');
-  else if (mode === 'caught' && modeTime > 1.5) {
-    if (lives > 0) placeEveryone(); else setMode('over');
+  else if (mode === 'ending' && modeTime > ENDING_TIME) setMode('over');
+  else if (mode === 'caught' && modeTime > CAUGHT_TIME) {
+    if (lives > 0) {
+      reopening = true;
+      placeEveryone();
+    } else {
+      nightfall = true;
+      sounds.gameOver();
+      setMode('ending');
+    }
   } else if (mode === 'clear' && modeTime > 1.8) {
     level++;
     apples = Math.min(MAX_APPLES, apples + 1);
@@ -810,14 +836,182 @@ function drawTrail() {
   }
 }
 
+/** Draws the hedgehog at the origin; step moves its feet. */
+function drawHedgehog(facing, step) {
+  if (facing === LEFT) ctx.scale(-1, 1);
+  else if (facing !== RIGHT) ctx.rotate(facing === UP ? -Math.PI / 2 : Math.PI / 2);
+  ctx.fillStyle = '#d9b48a';
+  ellipse(ctx, -4 + step, 10, 3, 2.4);
+  ellipse(ctx, 5 - step, 10, 3, 2.4);
+  ctx.save();
+  ctx.translate(-3, 0);
+  spikes(13, 9, 13.5, '#7a5336');
+  spikes(10, 5, 9.5, '#a8794f');
+  ctx.restore();
+  ctx.fillStyle = '#f0d3ab';
+  polygon(2, -6, 14, 2, 13, 5, 2, 8);
+  ellipse(ctx, 4, 1.5, 6.5, 7);
+  ctx.fillStyle = '#1a1420';
+  ellipse(ctx, 14, 3, 2.2);
+  ellipse(ctx, 6.5, -1, 1.6);
+}
+
+// ---------- Catch and game-over scenes ----------
+const DARK = '#05070d', PALE = '#f3ecd2';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const ease = v => 1 - (1 - clamp01(v)) ** 3;
+/** The mode to draw: while paused, the scene underneath stays on screen. */
+const sceneMode = () => (mode === 'paused' ? pausedFrom : mode);
+
+/** Position on the catch timeline; the game-over scene carries straight on from it. */
+const catchTime = () => (sceneMode() === 'ending' ? CAUGHT_TIME + modeTime : modeTime) * CAUGHT_PACE;
+
+/** Zooms towards the catch, with a short shake on impact. */
+function cameraView() {
+  if (!['caught', 'ending'].includes(sceneMode()) || calm.matches) return { zoom: 1, x: 0, y: 0 };
+  const t = catchTime();
+  const zoom = 1 + 0.75 * ease(t / 0.7);
+  const shake = 9 * scale * (1 - clamp01(t / 0.45)) ** 2;
+  return {
+    zoom,
+    x: (posX(player) + 0.5) * T * scale * (1 - zoom) + Math.sin(t * 95) * shake,
+    y: (posY(player) + 0.5) * T * scale * (1 - zoom) + Math.cos(t * 81) * shake,
+  };
+}
+
+/** The hedgehog is knocked into the air, tumbles, and lands on its back seeing stars. */
+function drawKnockedPlayer() {
+  const t = catchTime();
+  const x0 = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
+  const air = clamp01((t - 0.3) / 1), bounce = clamp01((t - 1.3) / 0.3);
+  // Land beside the hunter, towards the middle of the board.
+  const x = x0 + air * 1.15 * T * (posX(player) > COLS / 2 ? -1 : 1);
+  const height = (Math.sin(air * Math.PI) * 2.1 + Math.sin(bounce * Math.PI) * 0.3) * T;
+
+  // Spines scatter from the impact.
+  const burst = t / 0.9;
+  if (burst < 1) {
+    ctx.strokeStyle = '#a8794f';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 1 - burst;
+    for (const { angle, speed } of spines) {
+      const r = (0.3 + speed * ease(burst)) * T * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(x0 + Math.cos(angle) * r, y + Math.sin(angle) * r);
+      ctx.lineTo(x0 + Math.cos(angle) * (r + 8), y + Math.sin(angle) * (r + 8));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = 'rgb(0 0 0 / .35)';
+  ellipse(ctx, x, y + 11, 11 - height / T * 2.5, 4 - height / T);
+
+  ctx.save();
+  ctx.translate(x, y - height);
+  ctx.scale(1 + height / T * 0.16, 1 + height / T * 0.16);
+  ctx.rotate(air * Math.PI * (calm.matches ? 1 : 5));
+  drawHedgehog(RIGHT, 0);
+  ctx.restore();
+
+  if (t > 1.35) {
+    ctx.fillStyle = '#ffd23f';
+    for (let i = 0; i < 3; i++) {
+      const a = t * 5 + i * Math.PI * 2 / 3;
+      ctx.save();
+      ctx.translate(x + Math.cos(a) * 15, y - 17 + Math.sin(a) * 4.5);
+      spikes(5, 1.7, 4.2, '#ffd23f');
+      ctx.restore();
+    }
+  }
+}
+
+/** Covers the board in darkness, leaving a soft round opening. */
+function drawSpotlight(x, y, radius, darkness) {
+  const w = COLS * T, h = ROWS * T;
+  const light = ctx.createRadialGradient(x, y, Math.max(0, radius * 0.75), x, y, Math.max(0.01, radius));
+  light.addColorStop(0, 'rgb(5 7 13 / 0)');
+  light.addColorStop(1, `rgb(5 7 13 / ${darkness})`);
+  ctx.fillStyle = light;
+  ctx.fillRect(-w, -h, w * 3, h * 3);
+}
+
+// Where eyes open in the dark at the end: x, y, size, and when.
+const WATCHERS = [[3, 3, 1, 0.9], [14.5, 2.4, 1.3, 1.3], [8.6, 4.6, 0.8, 1.9], [1.8, 9.5, 1.2, 1.6], [16.4, 8.2, 0.9, 1.1],
+  [4.2, 15.2, 1.4, 1.2], [13.6, 14.6, 1, 1.7], [16.6, 18, 1.2, 2.1], [8.2, 18.2, 0.9, 1.5]];
+
+function drawNightfall(time) {
+  const t = mode === 'ending' ? modeTime : ENDING_TIME;
+  drawSpotlight((posX(player) + 0.5) * T, (posY(player) + 0.5) * T, 3.2 * T * (1 - clamp01(t / 0.8) ** 2), 0.8 + 0.17 * clamp01(t / 0.8));
+  if (t > 0.5) {
+    ctx.fillStyle = `rgb(5 7 13 / ${clamp01((t - 0.5) / 0.4).toFixed(3)})`;
+    ctx.fillRect(0, 0, COLS * T, ROWS * T);
+  }
+  WATCHERS.forEach(([x, y, size, start], i) => {
+    const opened = ease((t - start) / 0.35);
+    if (opened <= 0) return;
+    const blink = !calm.matches && (time + i * 1.37) % 4.1 < 0.14 ? 0.1 : 1;
+    for (const side of [-1, 1]) {
+      const ex = (x + 0.5) * T + side * 8 * size, ey = (y + 0.5) * T;
+      ctx.fillStyle = 'rgb(255 196 60 / .16)';
+      ellipse(ctx, ex, ey, 9 * size * opened);
+      ctx.fillStyle = '#ffc93c';
+      ellipse(ctx, ex, ey, 4.6 * size, 4 * size * opened * blink);
+      ctx.fillStyle = DARK;
+      ellipse(ctx, ex, ey, 1.3 * size, 3.4 * size * opened * blink);
+    }
+  });
+}
+
+/** Large text on top of a scene, fading and settling into place. */
+function sceneText(text, y, size, start, serif = true) {
+  const shown = ease((modeTime - start) / 0.45);
+  if (shown <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = shown;
+  ctx.translate(COLS * T / 2, y * T);
+  if (!calm.matches) ctx.scale(1.35 - 0.35 * shown, 1.35 - 0.35 * shown);
+  ctx.font = serif ? `700 ${size}px "Iowan Old Style", Palatino, Georgia, serif` : `600 ${size}px "Avenir Next", "Segoe UI", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = DARK;
+  ctx.fillStyle = PALE;
+  ctx.strokeText(text, 0, 0);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+function drawScene(time) {
+  const scene = sceneMode();
+  const x = (posX(player) + 0.5) * T, y = (posY(player) + 0.5) * T;
+  if (scene === 'caught') {
+    const closing = ease((catchTime() - 0.15) / 1.1);
+    drawSpotlight(x, y, (22 - 18.8 * closing) * T, 0.8 * closing);
+    // One soft flash on impact.
+    if (modeTime < 0.25 && !calm.matches) {
+      ctx.fillStyle = `rgb(255 244 220 / ${(0.45 * (1 - modeTime / 0.25)).toFixed(3)})`;
+      ctx.fillRect(0, 0, COLS * T, ROWS * T);
+    }
+    const line = posY(player) > ROWS / 2 ? 4 : 17;   // keep the text clear of the action
+    sceneText(`The ${catcher.kind} got you!`, line, 46, 0.4);
+    if (lives > 0) sceneText(lives === 1 ? 'Last life' : `${lives} lives left`, line + 1.4, 22, 0.65, false);
+  } else if (nightfall && (scene === 'ending' || scene === 'over')) {
+    drawNightfall(time);
+    if (scene === 'ending') {
+      sceneText('Game over', 10.6, 76, 1.2);
+      sceneText(isRecord() ? `New best: ${score}` : `Score: ${score}`, 12.3, 26, 2, false);
+    }
+  } else if (scene === 'ready' && reopening && modeTime < 0.8) {
+    const opened = modeTime / 0.8;
+    drawSpotlight(x, y, (1 + 24 * opened * opened) * T, 0.95);
+  }
+}
+
 function drawPlayer(time) {
   ctx.save();
   ctx.translate((posX(player) + 0.5) * T, (posY(player) + 0.5) * T);
-  if (mode === 'caught') {
-    const s = Math.max(0, 1 - modeTime / 1.2);
-    ctx.scale(s, s);
-    ctx.rotate(modeTime * 6);
-  }
   if (curl > 0) {
     // Flashes in the last moments as a warning.
     const bright = curl > 1.6 || Math.floor(curl * 8) % 2;
@@ -828,24 +1022,7 @@ function drawPlayer(time) {
     spikes(12, 9, 15, bright ? '#f3ecd2' : '#a8794f');
     spikes(9, 5, 10, '#7a5336');
   } else {
-    const f = player.face;
-    if (f === LEFT) ctx.scale(-1, 1);
-    else if (f !== RIGHT) ctx.rotate(f === UP ? -Math.PI / 2 : Math.PI / 2);
-    const step = player.dir && mode === 'play' ? Math.sin(time * 22) * 2 : 0;
-    ctx.fillStyle = '#d9b48a';
-    ellipse(ctx, -4 + step, 10, 3, 2.4);
-    ellipse(ctx, 5 - step, 10, 3, 2.4);
-    ctx.save();
-    ctx.translate(-3, 0);
-    spikes(13, 9, 13.5, '#7a5336');
-    spikes(10, 5, 9.5, '#a8794f');
-    ctx.restore();
-    ctx.fillStyle = '#f0d3ab';
-    polygon(2, -6, 14, 2, 13, 5, 2, 8);
-    ellipse(ctx, 4, 1.5, 6.5, 7);
-    ctx.fillStyle = '#1a1420';
-    ellipse(ctx, 14, 3, 2.2);
-    ellipse(ctx, 6.5, -1, 1.6);
+    drawHedgehog(player.face, player.dir && mode === 'play' ? Math.sin(time * 22) * 2 : 0);
   }
   ctx.restore();
 }
@@ -948,15 +1125,23 @@ function drawHunter(h, time) {
 }
 
 function draw(time) {
+  const scene = sceneMode(), view = cameraView();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = theme.ui.night;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(view.zoom, 0, 0, view.zoom, view.x, view.y);
   ctx.drawImage(garden, 0, 0);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.setTransform(scale * view.zoom, 0, 0, scale * view.zoom, view.x, view.y);
   drawBurrows(time);
   drawItems(time);
   if (mode !== 'title') {
     drawTrail();
-    if (mode !== 'over' && !player.under) drawPlayer(time);
+    if (!['caught', 'ending', 'over'].includes(scene) && !player.under) drawPlayer(time);
     for (const h of hunters) drawHunter(h, time);
+    if (scene === 'caught' || scene === 'ending') drawKnockedPlayer();
+    // The darkness and text stay still while the camera moves underneath.
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    drawScene(time);
   }
   ctx.textAlign = 'center';
   ctx.lineWidth = 4;
@@ -1003,7 +1188,7 @@ function updateHud() {
   $('score').textContent = score;
   $('best').textContent = best;
   $('level').textContent = level;
-  $('bestLine').classList.toggle('record', hunterCount > 0 && score > 0 && score >= best);
+  $('bestLine').classList.toggle('record', isRecord());
   showLives();
   const left = berries.size + flowers.size;
   const done = gardenTotal && mode !== 'title' ? Math.round((1 - left / gardenTotal) * 100) : 0;
@@ -1011,14 +1196,16 @@ function updateHud() {
   $('progress').firstElementChild.style.width = `${done}%`;
   $('apples').textContent = apples;
   setIcon('pauseBtn', mode !== 'paused', mode === 'paused' ? 'Resume' : 'Pause', 'P');
-  $('pauseBtn').disabled = mode === 'title' || mode === 'over';
+  $('pauseBtn').disabled = ['title', 'ending', 'over'].includes(mode);
 }
+
+const isRecord = () => hunterCount > 0 && score > 0 && score >= best;
 
 function updateOverlay() {
   const screens = {
     title: ['Hedgerow', 'Gather every berry in the garden before the night hunters catch you.', 'Start'],
     paused: ['Paused', 'The garden is holding its breath.', 'Resume'],
-    over: ['Caught', `You scored ${score} and reached night ${level}.`, 'Play again'],
+    over: [isRecord() ? 'A new best!' : 'Game over', `The ${catcher?.kind ?? 'night'} caught you on night ${level}. You scored ${score}.`, 'Play again'],
   };
   const screen = screens[mode];
   $('overlay').hidden = !screen;
@@ -1080,7 +1267,7 @@ function setMaze(id) {
   remember('maze', id);
   buildMaze(MAZES[id]);
   placeBurrows();
-  berries.clear(); flowers.clear(); hunters = []; apple = null; sunflower = null; trail = [];
+  berries.clear(); flowers.clear(); hunters = []; apple = null; sunflower = null; trail = []; nightfall = false;
   paintGarden();
 }
 
@@ -1177,6 +1364,7 @@ window.addEventListener('keydown', e => {
   else if ((e.code === 'Space' || e.code === 'Enter') && e.target.tagName !== 'BUTTON') {
     e.preventDefault();
     if (!$('overlay').hidden) primaryAction();
+    else if (mode === 'ending') setMode('over');   // skip the scene
     else if (e.code === 'Space') dropApple();
   }
 });
@@ -1192,7 +1380,9 @@ onClick('appleBtn', dropApple);
 
 let swipe = null;
 const stageEl = $('stage');
-stageEl.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
+stageEl.addEventListener('pointerdown', e => {
+  if (mode === 'ending') { setMode('over'); return; }
+  swipe = { x: e.clientX, y: e.clientY }; });
 stageEl.addEventListener('pointermove', e => {
   if (!swipe) return;
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
