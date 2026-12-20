@@ -162,3 +162,5 @@ fieldset canvas { width: 57px; height: 63px; border-radius: 4px; }
   #steering { display: none; }
   .icon { width: 44px; height: 44px; }
 }
+
+.noscript { position: fixed; inset: auto 16px 16px; margin: 0; padding: 12px 16px; text-align: center; background: var(--soil); border-radius: 8px; }

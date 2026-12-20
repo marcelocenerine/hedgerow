@@ -3,7 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Hedgerow</title>
+  <title>Hedgerow: a hedgehog maze chase game</title>
+  <meta name="description" content="Guide a hedgehog through a moonlit hedge maze, gather every berry and dodge the fox, owl, badger and weasel. Free to play on computers and phones, with nothing to install.">
+  <link rel="canonical" href="https://hedgerow.lol/">
+  <meta name="theme-color" content="#101a2b">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+  <!-- How the page looks when its link is shared -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hedgerow">
+  <meta property="og:title" content="Hedgerow: a hedgehog maze chase game">
+  <meta property="og:description" content="Guide a hedgehog through a moonlit hedge maze. Gather the berries, dodge the night hunters. Free in your browser.">
+  <meta property="og:url" content="https://hedgerow.lol/">
+  <meta property="og:image" content="https://hedgerow.lol/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hedgerow: a hedgehog in a hedge maze full of berries, with a fox, owl, badger and weasel nearby">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <!-- Tells search engines this page is a free browser game -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Hedgerow",
+    "url": "https://hedgerow.lol/",
+    "description": "A maze-chase game: guide a hedgehog through a moonlit hedge maze, gather every berry and dodge the fox, owl, badger and weasel.",
+    "image": "https://hedgerow.lol/share.jpg",
+    "genre": ["Maze", "Arcade"],
+    "gamePlatform": "Web browser",
+    "applicationCategory": "Game",
+    "operatingSystem": "Any",
+    "playMode": "SinglePlayer",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -85,6 +122,7 @@
     </div>
 
   </main>
+  <noscript><p class="noscript">Hedgerow is a maze game about a hedgehog gathering berries by moonlight. Turn on JavaScript to play.</p></noscript>
   <script src="game.js"></script>
 </body>
 </html>
