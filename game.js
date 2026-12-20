@@ -2120,7 +2120,7 @@ onClick('quitBtn', () => setMode('title'));
 $('settingsBtn').addEventListener('click', () => showView('settings'));
 $('howBtn').addEventListener('click', () => showView('how'));
 $('tipsBtn').addEventListener('click', e => { forgetTips(); e.currentTarget.textContent = 'Tips will show again'; });
-for (const button of document.querySelectorAll('#overlay .back, #overlay .done')) button.addEventListener('click', () => showView('main'));
+for (const button of document.querySelectorAll('#overlay .back')) button.addEventListener('click', () => showView('main'));
 onClick('muteBtn', toggleMute);
 onClick('musicBtn', toggleMusic);
 
