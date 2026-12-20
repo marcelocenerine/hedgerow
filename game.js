@@ -87,7 +87,6 @@ const MAZES = {
   meadow: { name: 'Meadow', seed: 12984733, gaps: 30, prefer: () => 1 },
 };
 let mazeId = 'random';
-let hunterCount = HUNTERS.length;   // the number chosen for Custom; hunters join in the order listed in HUNTERS
 
 // ---------- Difficulty ----------
 /* Everything is worked out from the night number:
@@ -103,32 +102,31 @@ const STANDARD = {
   gaps: n => Math.max(3, 8 - n),
 };
 const DIFFICULTIES = {
-  stroll: { ...STANDARD, name: 'Stroll', note: 'No hunters. Gather in peace; no best score is kept.', hunters: () => 0, gaps: () => 14 },
+  stroll: { ...STANDARD, name: 'Stroll', hunters: () => 0, gaps: () => 14 },
   easy: {
-    name: 'Easy', note: 'One slow hunter, then a second one from night 3.',
+    name: 'Easy',
     hunters: n => (n < 3 ? 1 : 2),
     speed: n => Math.min(4.5, 2.8 + n * 0.2),
     chase: n => 10 + Math.min(4, n),
     curl: n => Math.max(5, 9 - n * 0.4),
     gaps: n => Math.max(8, 14 - n),
   },
-  normal: { ...STANDARD, name: 'Normal', note: 'Two hunters at first. Another joins every second night.', hunters: n => Math.min(4, 2 + Math.floor((n - 1) / 2)) },
+  normal: { ...STANDARD, name: 'Normal', hunters: n => Math.min(4, 2 + Math.floor((n - 1) / 2)) },
   hard: {
-    name: 'Hard', note: 'All four hunters from the start: quick, and they rarely rest.',
+    name: 'Hard',
     hunters: () => 4,
     speed: n => Math.min(5.9, 4.25 + n * 0.25),
     chase: n => 20 + Math.min(2, n),
     curl: n => Math.max(2.5, 5.5 - n * 0.4),
     gaps: n => Math.max(1, 5 - n),
   },
-  custom: { ...STANDARD, name: 'Custom', note: 'Choose how many hunters are out every night.', hunters: () => hunterCount, gaps: () => 7 },
 };
 let difficulty = 'normal';
 const rules = () => DIFFICULTIES[difficulty];
 /** A game without hunters is practice: it sets no best score. */
 const isPeaceful = () => rules().hunters(level) === 0;
-/** Each difficulty keeps its own best score. Custom uses the one from before difficulties existed. */
-const bestKey = () => (difficulty === 'custom' ? 'best' : `best.${difficulty}`);
+/** Each difficulty keeps its own best score. (A best from before difficulties existed stays saved under "best", unused.) */
+const bestKey = () => `best.${difficulty}`;
 
 function seededRandom(seed) {
   return () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -1809,7 +1807,7 @@ function popScore() {
 
 function updateHud() {
   $('score').textContent = score;
-  $('bestLine').textContent = isPeaceful() ? 'Just for fun' : difficulty === 'custom' ? `Best ${best}` : `${rules().name} best ${best}`;
+  $('bestLine').textContent = isPeaceful() ? 'Just for fun' : `${rules().name} best ${best}`;
   $('level').textContent = level;
   $('bestLine').classList.toggle('record', isRecord());
   showLives();
@@ -1826,9 +1824,9 @@ const isRecord = () => !isPeaceful() && score > 0 && score >= best;
 
 function updateOverlay() {
   const screens = {
-    title: ['Hedgerow', `Gather every berry in the garden${isPeaceful() ? '' : ' before the night hunters catch you'}.`, 'Start'],
+    title: ['Hedgerow', 'Gather every berry in the garden before the night hunters catch you.', 'Start'],
     paused: ['Paused', 'The garden is holding its breath.', 'Resume'],
-    over: [isRecord() ? 'A new best!' : 'Game over', `The ${catcher?.kind ?? 'night'} caught you on night ${level}. You scored ${score}${difficulty === 'custom' ? '' : ` on ${rules().name}`}.`, 'Play again'],
+    over: [isRecord() ? 'A new best!' : 'Game over', `The ${catcher?.kind ?? 'night'} caught you on night ${level}. You scored ${score} on ${rules().name}.`, 'Play again'],
   };
   const screen = screens[mode];
   $('overlay').hidden = !screen;
@@ -1839,7 +1837,6 @@ function updateOverlay() {
   $('quitBtn').hidden = mode !== 'paused';
   // These cannot change in the middle of a game.
   $('mazes').hidden = $('difficulty').hidden = $('burrowChoice').hidden = mode === 'paused';
-  $('hunterCounts').hidden = mode === 'paused' || difficulty !== 'custom';
   showSettingsSummary();
   if (mode !== overlayMode) showView('main', false);   // each screen opens on its main view
   overlayMode = mode;
@@ -1990,19 +1987,11 @@ function setMaze(id) {
 function setDifficulty(id) {
   difficulty = id;
   remember('difficulty', id);
-  $('difficultyNote').textContent = rules().note;
-  $('hunterCounts').hidden = id !== 'custom';
   if (mode !== 'title') return;   // after a game, the scoreboard keeps showing that game
   lives = START_LIVES;
   best = Number(recall(bestKey())) || 0;
   updateOverlay();
   updateHud();
-}
-
-function setHunterCount(count) {
-  hunterCount = Number(count);
-  remember('hunters', count);
-  if (mode === 'title') { updateOverlay(); updateHud(); }
 }
 
 function setSteering(choice) {
@@ -2044,15 +2033,8 @@ function buildPickers() {
   for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
     addChoice('burrowChoice', id, name, '', burrowsOn === (id === 'on'), setBurrows);
   }
-  const savedCount = Number(recall('hunters', HUNTERS.length));
-  if (Number.isInteger(savedCount) && savedCount >= 0 && savedCount <= HUNTERS.length) hunterCount = savedCount;
-  ['None', 'Fox', '+ owl', '+ badger', '+ weasel'].forEach((name, count) => {
-    const number = document.createElement('b');
-    number.textContent = count;
-    addChoice('hunterCounts', String(count), name, number, count === hunterCount, setHunterCount);
-  });
-  // Players from before difficulties existed keep the number of hunters they had chosen.
-  const earlier = recall('hunters') ? (hunterCount ? 'custom' : 'stroll') : 'normal';
+  // Players who had chosen no hunters before difficulties existed get Stroll; everyone else, Normal.
+  const earlier = recall('hunters') === '0' ? 'stroll' : 'normal';
   difficulty = Object.hasOwn(DIFFICULTIES, recall('difficulty')) ? recall('difficulty') : earlier;
   for (const [id, d] of Object.entries(DIFFICULTIES)) addChoice('difficulty', id, d.name, '', id === difficulty, setDifficulty);
   for (const [id, m] of Object.entries(MAZES)) {
