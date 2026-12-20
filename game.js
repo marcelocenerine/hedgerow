@@ -407,7 +407,7 @@ function startLevel() {
   });
   gardenTotal = berries.size + flowers.size;
   paintGarden();
-  countdown = { from: 3, lead: newcomer ? 1.6 : 0.8, why: 'night' };
+  countdown = { from: 3, lead: newcomer ? 1.8 : 1.4, why: 'night' };   // the lead shows the night's title, then it goes
   placeEveryone();
 }
 
@@ -903,7 +903,7 @@ function update(dt) {
     if (lives > 0) {
       reopening = true;
       newcomer = null;
-      countdown = { from: 2, lead: 0.8, why: 'again' };   // the board opens up again first
+      countdown = { from: 2, lead: 1.2, why: 'again' };   // the board opens up again first, with the night's title
       placeEveryone();
     } else {
       nightfall = true;
@@ -1742,20 +1742,29 @@ function draw(time) {
       ctx.fillStyle = theme.ui.moon;
       label(`The ${newcomer} arrives`, COLS * T / 2, 12.6 * T, 22);
     }
-    if (countdown.why !== 'resume') label(`Night ${level}`, COLS * T / 2, 7.3 * T, 34);   // above the portrait and the countdown
+    // The night's title comes first and fades away before the numbers start.
+    if (countdown.why !== 'resume' && modeTime < countdown.lead) {
+      const part = modeTime / countdown.lead;
+      if (newcomer) {   // above the newcomer's portrait
+        ctx.save();
+        ctx.globalAlpha = clamp01((1 - part) * 3);
+        label(`Night ${level}`, COLS * T / 2, 7.3 * T, 34);
+        ctx.restore();
+      } else countText(`Night ${level}`, part, 64);
+    }
     const beat = Math.floor((modeTime - countdown.lead) / BEAT);
     if (beat >= 0 && beat < countdown.from) countText(String(countdown.from - beat), (modeTime - countdown.lead) / BEAT - beat);
   }
   if (mode === 'play' && goFlash > 0) countText('Go!', 1 - goFlash / 0.55);
 }
 
-/** A countdown number that pops in and fades; part runs from 0 to 1 over its beat. */
-function countText(text, part) {
+/** A countdown number (or the night's title) that pops in and fades; part runs from 0 to 1 over its beat. */
+function countText(text, part, size = 96) {
   ctx.save();
   ctx.globalAlpha = clamp01((1 - part) * 2.5);
   ctx.translate(COLS * T / 2, 9.8 * T);
   if (!calm.matches) { const pop = 1 + 0.6 * (1 - ease(part / 0.35)); ctx.scale(pop, pop); }
-  ctx.font = '700 96px "Iowan Old Style", Palatino, Georgia, serif';
+  ctx.font = `700 ${size}px "Iowan Old Style", Palatino, Georgia, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
