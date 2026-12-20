@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Play Hedgerow: a hedgehog maze chase game</title>
+  <meta name="description" content="Guide a hedgehog through a moonlit hedge maze, gather every berry and dodge the fox, owl, badger and weasel. Free to play on computers and phones, with nothing to install.">
+  <link rel="canonical" href="https://hedgerow.lol/play/">
+  <meta name="theme-color" content="#101a2b">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png">
+
+  <!-- How the page looks when its link is shared -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Hedgerow">
+  <meta property="og:title" content="Hedgerow: a hedgehog maze chase game">
+  <meta property="og:description" content="Guide a hedgehog through a moonlit hedge maze. Gather the berries, dodge the night hunters. Free in your browser.">
+  <meta property="og:url" content="https://hedgerow.lol/play/">
+  <meta property="og:image" content="https://hedgerow.lol/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Hedgerow: a hedgehog in a hedge maze full of berries, with a fox, owl, badger and weasel nearby">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <main id="game">
+    <header id="hud">
+      <div class="points">
+        <b id="score" aria-label="Score">0</b>
+        <span id="bestLine"></span>
+      </div>
+      <div class="night">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.6 8.6 0 1 1 9.4 4a7 7 0 0 0 10.6 10.6z"/></svg>
+        <span>Night <b id="level">1</b></span>
+      </div>
+      <div id="lives" role="img"></div>
+      <div id="apples" role="img" title="Drop an apple (Space)"></div>
+      <div class="tools">
+        <button id="pauseBtn" class="icon" type="button" aria-label="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="when-on" d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4"/>
+            <path class="when-off solid" d="M8 5.5v13l11-6.5z"/>
+          </svg>
+        </button>
+        <button id="musicBtn" class="icon" type="button" aria-label="Turn music off">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 17.5V6l10-2v11.5"/>
+            <ellipse class="solid" cx="6.6" cy="17.5" rx="2.5" ry="2"/>
+            <ellipse class="solid" cx="16.6" cy="15.5" rx="2.5" ry="2"/>
+            <path class="when-off" d="M3.5 3.5l17 17"/>
+          </svg>
+        </button>
+        <button id="muteBtn" class="icon" type="button" aria-label="Mute all sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="solid" d="M3.5 9.5h3.5l5-4.5v14l-5-4.5H3.5z"/>
+            <path class="when-on" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.5a7.8 7.8 0 0 1 0 11"/>
+            <path class="when-off" d="M16 9.5l5 5M21 9.5l-5 5"/>
+          </svg>
+        </button>
+      </div>
+      <div id="progress" role="progressbar" aria-label="Garden gathered" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    </header>
+
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="hedgehog" viewBox="0 0 28 18">
+        <path fill="#a8794f" d="M3 17l-2-4 3-1-2-4h4L5 4l4 1 1-4 3 3 3-3 1 4h3l-1 4 4 8z"/>
+        <path fill="#f0d3ab" d="M17 8c4 1 7 4 9.5 5.6.5 1.9-1.5 3.4-3.5 3.4h-6c-2-3-2-6 0-9z"/>
+        <circle cx="20.3" cy="12" r="1.1" fill="#1a1420"/><circle cx="26.3" cy="14" r="1.5" fill="#1a1420"/>
+      </symbol>
+      <symbol id="apple" viewBox="0 0 18 20">
+        <path fill="currentColor" d="M9 6.5C6.5 4.8 1.5 5.6 1.5 11c0 4.6 3 8 5.2 8 1 0 1.5-.5 2.3-.5s1.300.5 2.300.5c2.200 0 5.200-3.400 5.200-8 0-5.400-5-6.200-7.500-4.500z"/>
+        <path fill="none" stroke="#8a5a3c" stroke-width="1.8" stroke-linecap="round" d="M9 6.300C9 4 9.600 2.500 11 1.300"/>
+      </symbol>
+    </svg>
+
+    <div id="stage">
+      <canvas id="board" aria-label="Hedge maze game board"></canvas>
+      <section id="overlay" aria-live="polite">
+        <div id="mainView">
+          <h1 id="title">Hedgerow</h1>
+          <p id="message"></p>
+          <fieldset id="difficulty"><legend class="sr-only">Difficulty</legend><p id="difficultyNote"></p></fieldset>
+          <fieldset id="hunterCounts"><legend>Hunters</legend></fieldset>
+          <div class="actions">
+            <button id="startBtn" type="button">Start</button>
+            <button id="quitBtn" type="button" hidden>Quit to menu</button>
+          </div>
+          <div class="links">
+            <button id="settingsBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+              Garden settings
+            </button>
+            <button id="howBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.4-1.1.9-1.1 1.8"/><circle class="solid" cx="12" cy="17" r=".6"/></svg>
+              How to play
+            </button>
+          </div>
+          <p id="settingsSummary"></p>
+        </div>
+
+        <div id="settingsView" class="subview" hidden>
+          <header><button class="back icon" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 tabindex="-1">Garden settings</h2></header>
+          <fieldset id="themes"><legend>Theme</legend></fieldset>
+          <fieldset id="mazes"><legend>Maze</legend></fieldset>
+          <fieldset id="burrowChoice"><legend>Burrows</legend></fieldset>
+          <fieldset id="steering"><legend>Steering</legend></fieldset>
+          <button class="done" type="button">Done</button>
+        </div>
+
+        <div id="howView" class="subview" hidden>
+          <header><button class="back icon" type="button" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 tabindex="-1">How to play</h2></header>
+          <p id="controls"></p>
+          <ul id="help" class="items">
+            <li data-icon="hedgehog"><b>You</b><span>Gather every berry in the garden to finish the night</span></li>
+            <li data-icon="moonflower"><b>Moonflower</b><span>Curl up and knock hunters away</span></li>
+            <li data-icon="sunflower"><b>Sunflower</b><span>Run much faster, but hunters can still catch you</span></li>
+            <li data-icon="magnet"><b>Magnet</b><span>Berries nearby fly to you, even over hedges</span></li>
+            <li data-icon="dandelion"><b>Dandelion</b><span>Its seeds send nearby hunters to sleep</span></li>
+            <li data-icon="apple"><b>Apple</b><span>Drop one to distract hunters</span></li>
+            <li data-icon="burrow"><b>Burrow</b><span>Head into it to come out of the one with the same colour</span></li>
+          </ul>
+          <h3>The hunters</h3>
+          <ul class="items">
+            <li data-icon="fox"><b>Fox</b><span>Follows you</span></li>
+            <li data-icon="owl"><b>Owl</b><span>Flies for the junction ahead of you</span></li>
+            <li data-icon="badger"><b>Badger</b><span>Guards the berries you want next</span></li>
+            <li data-icon="weasel"><b>Weasel</b><span>Sprints, rests, and can follow you down a burrow</span></li>
+          </ul>
+          <p class="keys">P pauses, N turns the music on or off, M mutes everything.</p>
+          <button id="tipsBtn" class="quiet" type="button">Show item tips again</button>
+        </div>
+      </section>
+    </div>
+
+  </main>
+  <noscript><p class="noscript">Hedgerow is a maze game about a hedgehog gathering berries by moonlight. Turn on JavaScript to play.</p></noscript>
+  <script src="../game.js"></script>
+</body>
+</html>

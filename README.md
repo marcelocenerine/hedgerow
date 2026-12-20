@@ -18,7 +18,7 @@ A maze-chase game for the web browser. Guide a hedgehog through a moonlit hedge 
 | Music on/off | N | Music button | Music button |
 | Mute everything | M | Speaker button | Speaker button |
 
-Choose between keys and mouse steering on the start screen.
+Choose between keys and mouse steering in Garden settings on the start screen.
 
 ## The hunters
 
@@ -48,13 +48,13 @@ The sunflower, magnet and dandelion take turns, and each stays for only 7 second
 | **Hard** | All 4 from the start | Quick hunters that rarely rest, and shorter moonflowers |
 | **Custom** | 0 to 4, your choice | The same number every night |
 
-You can also pick one of four themes (Moonlit, Autumn, Winter, Spring) and one of five mazes, or get a new maze every night.
+In Garden settings you can also pick one of four themes (Moonlit, Autumn, Winter, Spring) and one of five mazes, or get a new maze every night.
 
 ## Screenshots
 
 | | |
 |:---:|:---:|
-| <img src="screenshots/menu.png" width="380" alt="Start screen with difficulty, steering, theme, burrow and maze choices"><br>Start screen | <img src="screenshots/spring.png" width="380" alt="A sunny garden with blossom on the hedges"><br>Spring theme |
+| <img src="screenshots/menu.png" width="380" alt="Start screen with the difficulty choice, a Start button, and links to garden settings and how to play"><br>Start screen | <img src="screenshots/spring.png" width="380" alt="A sunny garden with blossom on the hedges"><br>Spring theme |
 | <img src="screenshots/dandelion.png" width="380" alt="Dandelion seeds drifting over sleeping hunters in a snowy garden"><br>Dandelion seeds, Winter theme | <img src="screenshots/caught.png" width="380" alt="The fox in a spotlight under the words The fox got you"><br>Caught, Autumn theme |
 | <img src="screenshots/cleared.png" width="380" alt="Flowers filling the garden under the words Garden cleared"><br>Garden cleared | |
 

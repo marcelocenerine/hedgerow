@@ -417,7 +417,7 @@ function placeEveryone() {
   player = { ...makeMover(START.x, START.y), want: null, wantAt: 0, under: 0, face: RIGHT };
   burrowRest = [0, 0];
   hunters = HUNTERS.slice(0, rules().hunters(level)).map(h => ({ ...makeMover(DEN.x, DEN.y), kind: h.kind, state: 'den', timer: h.wait, pace: 0, under: 0, follow: null, asleep: 0 }));
-  apple = null; curl = 0; chain = 0; popups = [];
+  apple = null; curl = 0; chain = 0; popups = []; tip = null;
   special = null; specialWait = 5 + Math.random() * 4; rush = 0; trail = [];
   magnet = 0; flying = []; puff = null;
   playerDist = distancesFrom(START.x, START.y);
@@ -740,6 +740,91 @@ function updateHunter(h, dt) {
   });
 }
 
+// ---------- Tips ----------
+// The first time something turns up on this device, a short tip points at it.
+const TIP_TIME = 3.6;
+let tip = null;   // { kind, at: () => tile or null, life }
+const tipsSeen = new Set((recall('tips', '') || '').split(',').filter(Boolean));
+const appleTip = () => (touchScreen.matches ? 'Tap the maze to drop one and distract them'
+  : mouse.on ? 'Click to drop one and distract them' : 'Press Space to drop one and distract them');
+const TIPS = {
+  moonflower: ['Moonflower', () => 'Curl up and knock hunters away'],
+  sunflower: ['Sunflower', () => 'Run much faster for a while'],
+  magnet: ['Magnet', () => 'Berries nearby fly to you'],
+  dandelion: ['Dandelion', () => 'Sends nearby hunters to sleep'],
+  burrow: ['Burrow', () => 'Come out of the one with the same colour'],
+  apple: ['Hunter close by!', appleTip],
+};
+
+function offerTip(kind, at) {
+  if (tip || tipsSeen.has(kind) || !at()) return;
+  tip = { kind, at, life: TIP_TIME };
+  tipsSeen.add(kind);
+  remember('tips', [...tipsSeen].join(','));
+}
+
+function updateTips(dt) {
+  if (tip && ((tip.life -= dt) <= 0 || !tip.at())) tip = null;
+  if (tip || modeTime < 0.8) return;
+  const here = { x: posX(player), y: posY(player) };
+  const near = (x, y, reach) => Math.hypot(x - here.x, y - here.y) <= reach;
+  if (special) offerTip(special.kind, () => special);
+  if (flowers.size) {
+    const k = [...flowers].reduce((a, b) => (playerDist[b] < playerDist[a] ? b : a));
+    offerTip('moonflower', () => (flowers.has(k) ? { x: k % COLS, y: Math.floor(k / COLS) } : null));
+  }
+  const burrow = burrowsOn && burrows.find(b => near(b.x, b.y, 3));
+  if (burrow) offerTip('burrow', () => burrow);
+  if (!isPeaceful() && apples > 0 && curl <= 0 && hunters.some(h => h.state === 'hunt' && !h.asleep && !h.under && near(posX(h), posY(h), 5))) {
+    offerTip('apple', () => ({ x: posX(player), y: posY(player) }));
+  }
+}
+
+function forgetTips() {
+  tipsSeen.clear();
+  remember('tips', '');
+}
+
+/** A speech bubble pointing at the tip's item, kept inside the board. */
+function drawTip() {
+  const spot = tip.at();
+  if (!spot) return;
+  const [name, text] = TIPS[tip.kind];
+  const line = text(), shown = TIP_TIME - tip.life;
+  const x = (spot.x + 0.5) * T, y = (spot.y + 0.5) * T;
+  ctx.save();
+  ctx.font = '600 13px "Avenir Next", "Segoe UI", system-ui, sans-serif';
+  const nameWidth = ctx.measureText(name).width;
+  ctx.font = '400 12px "Avenir Next", "Segoe UI", system-ui, sans-serif';
+  const w = Math.max(nameWidth, ctx.measureText(line).width) + 20, h = 40;
+  // Above the item, unless that would cover the hedgehog or run off the board.
+  const hogAbove = tip.kind !== 'apple' && posY(player) < spot.y - 0.3 && Math.abs(posX(player) - spot.x) * T < w / 2 + 16;
+  const above = y - 22 - h > 4 && (!hogAbove || y + 22 + h > ROWS * T - 4);
+  const top = above ? y - 22 - h : y + 22;
+  const left = Math.max(6, Math.min(COLS * T - 6 - w, x - w / 2));
+  ctx.globalAlpha = clamp01(tip.life / 0.4);
+  const pop = calm.matches ? 1 : 0.85 + 0.15 * ease(shown / 0.25);
+  ctx.translate(x, above ? top + h : top);
+  ctx.scale(pop, pop);
+  ctx.translate(-x, -(above ? top + h : top));
+  ctx.fillStyle = theme.ui.moon;
+  ctx.beginPath();
+  ctx.roundRect(left, top, w, h, 8);
+  const tipY = above ? top + h : top, point = above ? 7 : -7;
+  ctx.moveTo(x - 6, tipY);
+  ctx.lineTo(x, tipY + point);
+  ctx.lineTo(x + 6, tipY);
+  ctx.fill();
+  ctx.fillStyle = theme.ui.night;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '600 13px "Avenir Next", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(name, left + 10, top + 17);
+  ctx.font = '400 12px "Avenir Next", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(line, left + 10, top + 32);
+  ctx.restore();
+}
+
 // ---------- Rules ----------
 /** Brings out a sunflower or a magnet, in turns, a fair distance from the player, for a few seconds. */
 function updateSpecial(dt) {
@@ -842,6 +927,7 @@ function update(dt) {
   if (apple && (apple.life -= dt) <= 0) apple = null;
 
   updateSpecial(dt);
+  updateTips(dt);
   burrowRest = burrowRest.map(t => Math.max(0, t - dt));
   if (player.under) {
     player.under = Math.max(0, player.under - dt);
@@ -862,7 +948,8 @@ function update(dt) {
 }
 
 // ---------- Drawing ----------
-const canvas = $('board'), ctx = canvas.getContext('2d');
+const canvas = $('board');
+let ctx = canvas.getContext('2d');   // briefly points elsewhere while the help pictures are drawn
 const garden = document.createElement('canvas');
 let scale = 1;
 
@@ -1641,6 +1728,7 @@ function draw(time) {
     ctx.strokeText(text, x, y);
     ctx.fillText(text, x, y);
   };
+  if (tip && sceneMode() === 'play') drawTip();
   for (const p of popups) label(p.text, (p.x + 0.5) * T, (p.y + 0.2 - (1 - p.life) * 0.8) * T, 16);
   if (mode === 'ready') {
     if (newcomer && modeTime < countdown.lead) {
@@ -1750,11 +1838,81 @@ function updateOverlay() {
   $('title').textContent = screen[0];
   $('message').textContent = screen[1];
   $('startBtn').textContent = screen[2];
-  $('help').hidden = mode === 'over';
   $('quitBtn').hidden = mode !== 'paused';
   // These cannot change in the middle of a game.
   $('mazes').hidden = $('difficulty').hidden = $('burrowChoice').hidden = mode === 'paused';
   $('hunterCounts').hidden = mode === 'paused' || difficulty !== 'custom';
+  showSettingsSummary();
+  if (mode !== overlayMode) showView('main', false);   // each screen opens on its main view
+  overlayMode = mode;
+}
+
+// ---------- Menu views ----------
+// The menu has a main view and two smaller ones: garden settings and how to play.
+let overlayMode = null, view = 'main', openedFrom = null;
+const touchScreen = matchMedia('(pointer: coarse)');
+
+function showView(name, focus = true) {
+  if (name !== 'main' && view === 'main') openedFrom = document.activeElement;
+  view = name;
+  $('mainView').hidden = name !== 'main';
+  $('settingsView').hidden = name !== 'settings';
+  $('howView').hidden = name !== 'how';
+  $('overlay').scrollTop = 0;
+  if (name === 'main') showSettingsSummary();
+  if (name === 'how') showHowToPlay();
+  if (!focus) return;
+  if (name === 'main') openedFrom?.focus?.();
+  else $(`${name}View`).querySelector('h2').focus();
+}
+
+/** One line under the settings button, so the current choices show without opening it. */
+function showSettingsSummary() {
+  const parts = [theme.name, mazeId === 'random' ? 'New nightly maze' : `${MAZES[mazeId].name} maze`, `Burrows ${burrowsOn ? 'on' : 'off'}`];
+  if (mouse.on && !touchScreen.matches) parts.push('Mouse steering');
+  $('settingsSummary').textContent = parts.join(' · ');
+}
+
+function showHowToPlay() {
+  $('controls').textContent = touchScreen.matches ? 'Swipe to move. Tap the maze to drop an apple.'
+    : mouse.on ? 'Point just ahead of the hedgehog to move it. Click to drop an apple.'
+    : 'Use the arrow keys or WASD to move. Press Space to drop an apple.';
+  document.querySelector('#howView .keys').hidden = touchScreen.matches;
+  paintHelpPictures();
+  $('tipsBtn').textContent = 'Show item tips again';
+  $('tipsBtn').hidden = !tipsSeen.size;
+}
+
+/** Draws each item and hunter beside its description, with the same code as in the maze. */
+function paintHelpPictures() {
+  const size = 40, dpr = window.devicePixelRatio || 1;
+  const saved = { ctx, special, berries, flowers, apple, burrows, burrowRest, curl };
+  try {
+    berries = new Set(); flowers = new Set(); special = null; apple = null; curl = 0;
+    for (const item of document.querySelectorAll('#howView [data-icon]')) {
+      let picture = item.querySelector('canvas');
+      if (!picture) {
+        picture = document.createElement('canvas');
+        picture.setAttribute('aria-hidden', 'true');
+        item.prepend(picture);
+      }
+      picture.width = picture.height = size * dpr;
+      ctx = picture.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, (size / 2 - T / 2) * dpr, (size / 2 - T / 2) * dpr);   // tile 0,0 in the middle
+      const kind = item.dataset.icon;
+      if (kind === 'hedgehog') { ctx.translate(T / 2, T / 2); drawHedgehog(RIGHT, 0); }
+      else if (kind === 'burrow') { burrows = [{ x: 0, y: 0, pair: 0 }]; burrowRest = [0, 0]; drawBurrows(0); }
+      else if (HUNTERS.some(h => h.kind === kind)) drawHunter({ ...makeMover(0, 0), kind, state: 'hunt', pace: 0, asleep: 0, under: 0 }, 0);
+      else {
+        flowers = new Set(kind === 'moonflower' ? [key(0, 0)] : []);
+        apple = kind === 'apple' ? { x: 0, y: 0 } : null;
+        special = ['sunflower', 'magnet', 'dandelion'].includes(kind) ? { x: 0, y: 0, life: SUN_LIFE - 0.3, kind } : null;
+        drawItems(0);
+      }
+    }
+  } finally {
+    ({ ctx, special, berries, flowers, apple, burrows, burrowRest, curl } = saved);
+  }
 }
 
 function primaryAction() {
@@ -1814,6 +1972,8 @@ function setTheme(id) {
   remember('theme', id);
   paintGarden();
   paintMazePreviews();
+  showSettingsSummary();
+  if (view === 'how') paintHelpPictures();
 }
 
 /** A new maze every night follows the difficulty; the named ones never change. */
@@ -1945,12 +2105,13 @@ window.addEventListener('keydown', e => {
   if (KEYS[e.code]) { e.preventDefault(); steer(KEYS[e.code], e.repeat); return; }
   if (e.repeat) return;
   if (audio) wakeAudio();
-  if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  if (e.code === 'Escape' && view !== 'main' && !$('overlay').hidden) showView('main');
+  else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   else if (e.code === 'KeyM') toggleMute();
   else if (e.code === 'KeyN') toggleMusic();
   else if ((e.code === 'Space' || e.code === 'Enter') && e.target.tagName !== 'BUTTON') {
     e.preventDefault();
-    if (!$('overlay').hidden) primaryAction();
+    if (!$('overlay').hidden) { if (view === 'main') primaryAction(); else showView('main'); }
     else if (!skipScene()) dropApple();
   }
 });
@@ -1960,6 +2121,10 @@ const onClick = (id, fn) => $(id).addEventListener('click', e => { fn(); e.curre
 onClick('startBtn', primaryAction);
 onClick('pauseBtn', togglePause);
 onClick('quitBtn', () => setMode('title'));
+$('settingsBtn').addEventListener('click', () => showView('settings'));
+$('howBtn').addEventListener('click', () => showView('how'));
+$('tipsBtn').addEventListener('click', e => { forgetTips(); e.currentTarget.textContent = 'Tips will show again'; });
+for (const button of document.querySelectorAll('#overlay .back, #overlay .done')) button.addEventListener('click', () => showView('main'));
 onClick('muteBtn', toggleMute);
 onClick('musicBtn', toggleMusic);
 

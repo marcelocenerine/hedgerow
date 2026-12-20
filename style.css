@@ -114,7 +114,8 @@ button:focus-visible { outline: 2px solid var(--moon); outline-offset: 2px; }
   touch-action: pan-y;
   border-radius: 14px;
 }
-#overlay[hidden], #help[hidden], #quitBtn[hidden], fieldset[hidden] { display: none; }
+#overlay[hidden], #quitBtn[hidden], fieldset[hidden], #overlay [hidden] { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1 {
   margin: 0;
   font-family: "Iowan Old Style", Palatino, Georgia, serif;
@@ -122,19 +123,34 @@ h1 {
   line-height: 1.1;
   text-wrap: balance;
 }
-#message { margin: 10px 0 18px; color: var(--dim); line-height: 1.45; }
-#help { margin: 18px 0 0; text-align: left; font-size: 14px; }
-#help div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
-#help dt { font-weight: 600; }
-#help dd { margin: 0; color: var(--dim); }
+#message { margin: 10px 0 4px; color: var(--dim); line-height: 1.45; }
+h2 { margin: 0; font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 26px; font-weight: 700; }
+h2:focus { outline: none; }
+h3 { margin: 20px 0 4px; font-size: 14px; text-align: left; }
+.actions { margin-top: 20px; }
+.links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 20px; }
+.links button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 8px; font-size: 13px; }
+.links svg, .subview header svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.links .solid { fill: currentColor; }
+#settingsSummary { margin: 8px 0 0; font-size: 12px; color: var(--dim); }
+.subview header { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; margin: -6px -6px 6px; }
+.subview .done { margin-top: 22px; padding: 10px 34px; }
+#controls { margin: 6px 0 4px; color: var(--dim); font-size: 14px; line-height: 1.45; }
+.items { list-style: none; margin: 8px 0 0; padding: 0; text-align: left; }
+.items li { display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.items canvas { grid-row: span 2; width: 40px; height: 40px; }
+.items b { font-weight: 600; align-self: end; }
+.items span { color: var(--dim); font-size: 13px; align-self: start; }
+.keys { margin: 14px 0 0; font-size: 12px; color: var(--dim); }
+.quiet { margin-top: 12px; padding: 6px 12px; font-size: 12px; background: none; color: var(--dim); }
 #startBtn { background: var(--berry); border-color: var(--berry); color: var(--onberry); font-weight: 700; font-size: 16px; padding: 11px 30px; }
 #quitBtn { margin-left: 8px; font-size: 16px; padding: 11px 18px; }
 #startBtn:hover { filter: brightness(1.1); }
-fieldset { margin: 18px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
+fieldset { margin: 16px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
 #themes { grid-template-columns: repeat(4, 1fr); }
 #burrowChoice, #steering { grid-template-columns: repeat(2, 1fr); }
 #hunterCounts, #difficulty { grid-template-columns: repeat(5, 1fr); }
-#difficultyNote { grid-column: 1 / -1; margin: 0; min-height: 2.8em; font-size: 13px; line-height: 1.4; color: var(--dim); }
+#difficultyNote { grid-column: 1 / -1; margin: 2px 0 0; min-height: 2.8em; font-size: 13px; line-height: 1.4; color: var(--dim); }
 #mazes { grid-template-columns: repeat(3, 1fr); }
 legend { padding: 0 0 6px; font-size: 14px; font-weight: 600; }
 fieldset label {

@@ -22,7 +22,7 @@
   <meta property="og:image:alt" content="Hedgerow: a hedgehog in a hedge maze full of berries, with a fox, owl, badger and weasel nearby">
   <meta name="twitter:card" content="summary_large_image">
 
-  <!-- Tells search engines this page is a free browser game -->
+  <!-- Tells search engines this page is about a free browser game -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -38,91 +38,53 @@
     "playMode": "SinglePlayer",
     "inLanguage": "en",
     "isAccessibleForFree": true,
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "potentialAction": { "@type": "PlayAction", "target": "https://hedgerow.lol/play/" }
   }
   </script>
-  <link rel="stylesheet" href="style.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100dvh;
+      padding: 32px max(20px, env(safe-area-inset-left)) max(32px, env(safe-area-inset-bottom));
+      background: #101a2b;
+      color: #f3ecd2;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 56px; align-items: center; width: min(960px, 100%); }
+    h1 { margin: 0; font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: clamp(48px, 8vw, 76px); line-height: 1; }
+    p { margin: 18px 0 28px; max-width: 30em; color: #9fb0c4; font-size: clamp(17px, 2vw, 20px); line-height: 1.5; }
+    .play {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 14px 34px; border-radius: 10px;
+      background: #ff6f7d; color: #2a0d14; font-size: 19px; font-weight: 700; text-decoration: none;
+    }
+    .play:hover { filter: brightness(1.08); }
+    .play:focus-visible { outline: 2px solid #f3ecd2; outline-offset: 3px; }
+    .play svg { width: 16px; height: 16px; fill: currentColor; }
+    picture img { display: block; width: 100%; height: auto; border-radius: 16px; border: 5px solid #24573f; }
+    @media (max-width: 720px) {
+      body { align-items: start; }
+      main { grid-template-columns: 1fr; gap: 28px; text-align: center; }
+      p { margin-inline: auto; }
+      picture { width: min(380px, 100%); margin: 0 auto; }
+    }
+  </style>
 </head>
 <body>
-  <main id="game">
-    <header id="hud">
-      <div class="points">
-        <b id="score" aria-label="Score">0</b>
-        <span id="bestLine"></span>
-      </div>
-      <div class="night">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.6 8.6 0 1 1 9.4 4a7 7 0 0 0 10.6 10.6z"/></svg>
-        <span>Night <b id="level">1</b></span>
-      </div>
-      <div id="lives" role="img"></div>
-      <div id="apples" role="img" title="Drop an apple (Space)"></div>
-      <div class="tools">
-        <button id="pauseBtn" class="icon" type="button" aria-label="Pause">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path class="when-on" d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4"/>
-            <path class="when-off solid" d="M8 5.5v13l11-6.5z"/>
-          </svg>
-        </button>
-        <button id="musicBtn" class="icon" type="button" aria-label="Turn music off">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M9 17.5V6l10-2v11.5"/>
-            <ellipse class="solid" cx="6.6" cy="17.5" rx="2.5" ry="2"/>
-            <ellipse class="solid" cx="16.6" cy="15.5" rx="2.5" ry="2"/>
-            <path class="when-off" d="M3.5 3.5l17 17"/>
-          </svg>
-        </button>
-        <button id="muteBtn" class="icon" type="button" aria-label="Mute all sound">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path class="solid" d="M3.5 9.5h3.5l5-4.5v14l-5-4.5H3.5z"/>
-            <path class="when-on" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.5a7.8 7.8 0 0 1 0 11"/>
-            <path class="when-off" d="M16 9.5l5 5M21 9.5l-5 5"/>
-          </svg>
-        </button>
-      </div>
-      <div id="progress" role="progressbar" aria-label="Garden gathered" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-    </header>
-
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <symbol id="hedgehog" viewBox="0 0 28 18">
-        <path fill="#a8794f" d="M3 17l-2-4 3-1-2-4h4L5 4l4 1 1-4 3 3 3-3 1 4h3l-1 4 4 8z"/>
-        <path fill="#f0d3ab" d="M17 8c4 1 7 4 9.5 5.6.5 1.9-1.5 3.4-3.5 3.4h-6c-2-3-2-6 0-9z"/>
-        <circle cx="20.3" cy="12" r="1.1" fill="#1a1420"/><circle cx="26.3" cy="14" r="1.5" fill="#1a1420"/>
-      </symbol>
-      <symbol id="apple" viewBox="0 0 18 20">
-        <path fill="currentColor" d="M9 6.5C6.5 4.8 1.5 5.6 1.5 11c0 4.6 3 8 5.2 8 1 0 1.5-.5 2.3-.5s1.300.5 2.300.5c2.200 0 5.200-3.400 5.200-8 0-5.400-5-6.200-7.500-4.500z"/>
-        <path fill="none" stroke="#8a5a3c" stroke-width="1.8" stroke-linecap="round" d="M9 6.300C9 4 9.600 2.500 11 1.300"/>
-      </symbol>
-    </svg>
-
-    <div id="stage">
-      <canvas id="board" aria-label="Hedge maze game board"></canvas>
-      <section id="overlay" aria-live="polite">
-        <h1 id="title">Hedgerow</h1>
-        <p id="message"></p>
-        <button id="startBtn" type="button">Start</button>
-        <button id="quitBtn" type="button" hidden>Quit to menu</button>
-        <fieldset id="difficulty"><legend>Difficulty</legend><p id="difficultyNote"></p></fieldset>
-        <fieldset id="hunterCounts"><legend>Hunters</legend></fieldset>
-        <fieldset id="steering"><legend>Steering</legend></fieldset>
-        <fieldset id="themes"><legend>Theme</legend></fieldset>
-        <fieldset id="burrowChoice"><legend>Burrows</legend></fieldset>
-        <fieldset id="mazes"><legend>Maze</legend></fieldset>
-        <dl id="help">
-          <div><dt>Arrows, WASD or swipe</dt><dd>Move</dd></div>
-          <div><dt>Mouse steering</dt><dd>Point just ahead of it, click to drop an apple</dd></div>
-          <div><dt>Space, Enter or tap the maze</dt><dd>Drop an apple to distract hunters</dd></div>
-          <div><dt>Moonflower</dt><dd>Curl up and knock hunters away</dd></div>
-          <div><dt>Sunflower</dt><dd>Run much faster, but hunters can still catch you</dd></div>
-          <div><dt>Dandelion</dt><dd>Its seeds send nearby hunters to sleep</dd></div>
-          <div><dt>Magnet</dt><dd>Berries nearby fly to you, even over hedges</dd></div>
-          <div><dt>Coloured burrow</dt><dd>Tap towards it to tunnel to its twin</dd></div>
-          <div><dt>P / N / M</dt><dd>Pause / music / mute all</dd></div>
-        </dl>
-      </section>
+  <main>
+    <div>
+      <h1>Hedgerow</h1>
+      <p>Guide a hedgehog through a moonlit hedge maze. Gather every berry, and dodge the fox, owl, badger and weasel.</p>
+      <a class="play" href="play/"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z"/></svg>Play now</a>
     </div>
-
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="media/gameplay-still.webp">
+      <img src="media/gameplay.webp" width="481" height="532" alt="Gameplay: the hedgehog races through the maze gathering berries while hunters give chase">
+    </picture>
   </main>
-  <noscript><p class="noscript">Hedgerow is a maze game about a hedgehog gathering berries by moonlight. Turn on JavaScript to play.</p></noscript>
-  <script src="game.js"></script>
 </body>
 </html>
