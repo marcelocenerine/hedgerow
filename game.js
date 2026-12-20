@@ -17,6 +17,7 @@ const PUFF_TIME = 3, PUFF_REACH = 6, SLEEP_TIME = 5;   // seconds seeds drift, h
 const SPECIALS = ['sunflower', 'magnet', 'dandelion'];   // they take turns in this order
 const MAGNET_TIME = 6, MAGNET_REACH = 3.3, FLIGHT_TIME = 0.35;   // seconds of pull, reach in tiles, seconds a berry flies
 const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
+const BEAT = 0.6;                                      // seconds per number of the countdown
 const CLEAR_TIME = 3.9;                                // the celebration when a garden is cleared
 const CAUGHT_PACE = 2.5 / CAUGHT_TIME;                 // the catch is drawn on a 2.5 s timeline, played at this speed
 const SUN_LIFE = 7, SUN_RUSH = 5, SUN_BOOST = 1.6;   // seconds in bloom, seconds of speed, speed factor
@@ -280,6 +281,8 @@ const sounds = {
     tone(392, 370, 0.22, 'sine', 0.06, 2.3);           // an owl, somewhere
     tone(392, 350, 0.55, 'sine', 0.06, 2.6);
   },
+  tick: () => tone(660, 660, 0.09, 'sine', 0.08),
+  go: () => [784, 1175].forEach((f, i) => tone(f, f * 1.01, 0.2, 'triangle', 0.08, i * 0.06)),
   newcomer: () => { tone(392, 370, 0.25, 'sine', 0.08, 0.5); tone(392, 340, 0.6, 'sine', 0.08, 0.85); },   // a hoot in the dark
   clear: () => {
     [392, 523, 659, 784].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.09, i * 0.12));        // ta-ta-ta-taa
@@ -378,6 +381,9 @@ let party = null;   // for the garden-cleared scene
 let special = null, specialWait = 0, rush = 0, trail = [];
 let magnet = 0, flying = [], nextSpecial = 'sunflower', puff = null;   // flying berries are already scored, just still in the air
 let newcomer = null;   // the hunter joining tonight, if any
+// The countdown before play: a pause first (to read the night or meet a newcomer), then numbers down to 1.
+let countdown = { from: 3, lead: 0.5, why: 'night' }, lastBeat = -1, goFlash = 0;
+const countdownEnd = () => countdown.lead + countdown.from * BEAT;
 
 const makeMover = (x, y) => ({ cx: x, cy: y, t: 0, dir: null });
 const posX = e => e.cx + (e.dir ? e.dir.x * e.t : 0);
@@ -403,6 +409,7 @@ function startLevel() {
   });
   gardenTotal = berries.size + flowers.size;
   paintGarden();
+  countdown = { from: 3, lead: newcomer ? 1.6 : 0.8, why: 'night' };
   placeEveryone();
 }
 
@@ -414,6 +421,7 @@ function placeEveryone() {
   special = null; specialWait = 5 + Math.random() * 4; rush = 0; trail = [];
   magnet = 0; flying = []; puff = null;
   playerDist = distancesFrom(START.x, START.y);
+  lastBeat = -1;
   setMode('ready');
 }
 
@@ -797,12 +805,23 @@ function update(dt) {
   modeTime += dt;
   popups = popups.filter(p => (p.life -= dt) > 0);
   trail = trail.filter(p => (p.life -= dt) > 0);
-  if (mode === 'ready' && modeTime > (newcomer ? 2.6 : 1.6)) setMode('play');
+  if (mode === 'ready') {
+    const beat = Math.floor((modeTime - countdown.lead) / BEAT);
+    if (modeTime > countdownEnd()) {
+      sounds.go();
+      goFlash = 0.55;
+      setMode('play');
+    } else if (beat >= 0 && beat < countdown.from && beat !== lastBeat) {
+      lastBeat = beat;
+      sounds.tick();
+    }
+  }
   else if (mode === 'ending' && modeTime > ENDING_TIME) setMode('over');
   else if (mode === 'caught' && modeTime > CAUGHT_TIME) {
     if (lives > 0) {
       reopening = true;
       newcomer = null;
+      countdown = { from: 2, lead: 0.8, why: 'again' };   // the board opens up again first
       placeEveryone();
     } else {
       nightfall = true;
@@ -817,6 +836,7 @@ function update(dt) {
   }
   if (mode !== 'play') return;
 
+  goFlash = Math.max(0, goFlash - dt);
   clock += dt;
   curl = Math.max(0, curl - dt);
   if (apple && (apple.life -= dt) <= 0) apple = null;
@@ -1623,7 +1643,7 @@ function draw(time) {
   };
   for (const p of popups) label(p.text, (p.x + 0.5) * T, (p.y + 0.2 - (1 - p.life) * 0.8) * T, 16);
   if (mode === 'ready') {
-    if (newcomer) {
+    if (newcomer && modeTime < countdown.lead) {
       ctx.save();
       ctx.translate(COLS * T / 2, 9.8 * T);
       const grow = calm.matches ? 2.4 : 2.4 * ease(modeTime / 0.6);
@@ -1635,10 +1655,31 @@ function draw(time) {
       ctx.restore();
       ctx.strokeStyle = theme.ui.night;
       ctx.fillStyle = theme.ui.moon;
-      label(`The ${newcomer} arrives`, COLS * T / 2, 13.9 * T, 22);
+      label(`The ${newcomer} arrives`, COLS * T / 2, 12.6 * T, 22);
     }
-    label(`Night ${level}`, COLS * T / 2, (newcomer ? 13 : 12.2) * T, 34);
+    if (countdown.why !== 'resume') label(`Night ${level}`, COLS * T / 2, 7.3 * T, 34);   // above the portrait and the countdown
+    const beat = Math.floor((modeTime - countdown.lead) / BEAT);
+    if (beat >= 0 && beat < countdown.from) countText(String(countdown.from - beat), (modeTime - countdown.lead) / BEAT - beat);
   }
+  if (mode === 'play' && goFlash > 0) countText('Go!', 1 - goFlash / 0.55);
+}
+
+/** A countdown number that pops in and fades; part runs from 0 to 1 over its beat. */
+function countText(text, part) {
+  ctx.save();
+  ctx.globalAlpha = clamp01((1 - part) * 2.5);
+  ctx.translate(COLS * T / 2, 9.8 * T);
+  if (!calm.matches) { const pop = 1 + 0.6 * (1 - ease(part / 0.35)); ctx.scale(pop, pop); }
+  ctx.font = '700 96px "Iowan Old Style", Palatino, Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = DARK;
+  ctx.fillStyle = PALE;
+  ctx.strokeText(text, 0, 0);
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
 }
 
 // ---------- Interface ----------
@@ -1732,6 +1773,15 @@ function togglePause() {
   if (mode === 'paused') {
     // Keep modeTime so a paused countdown resumes where it stopped.
     const t = modeTime;
+    if (pausedFrom === 'play') {
+      // A short countdown back into the game, so nobody is caught while finding the keys.
+      reopening = false;
+      newcomer = null;
+      countdown = { from: 2, lead: 0.2, why: 'resume' };
+      lastBeat = -1;
+      setMode('ready');
+      return;
+    }
     setMode(pausedFrom);
     modeTime = t;
   } else if (['ready', 'play', 'caught', 'clear'].includes(mode)) {
