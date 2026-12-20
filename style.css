@@ -148,7 +148,11 @@ h3 { margin: 20px 0 4px; font-size: 14px; text-align: left; }
 fieldset { margin: 16px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
 #themes { grid-template-columns: repeat(4, 1fr); }
 #burrowChoice, #steering { grid-template-columns: repeat(2, 1fr); }
-#difficulty { grid-template-columns: repeat(4, 1fr); }
+#difficulty { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#difficulty label { gap: 4px; padding: 8px 2px 7px; }
+.dots { order: 1; display: flex; gap: 4px; }   /* under the name */
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.dots i.on { background: var(--berry); }
 #mazes { grid-template-columns: repeat(3, 1fr); }
 legend { padding: 0 0 6px; font-size: 14px; font-weight: 600; }
 fieldset label {

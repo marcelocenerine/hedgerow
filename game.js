@@ -2036,7 +2036,14 @@ function buildPickers() {
   // Players who had chosen no hunters before difficulties existed get Stroll; everyone else, Normal.
   const earlier = recall('hunters') === '0' ? 'stroll' : 'normal';
   difficulty = Object.hasOwn(DIFFICULTIES, recall('difficulty')) ? recall('difficulty') : earlier;
-  for (const [id, d] of Object.entries(DIFFICULTIES)) addChoice('difficulty', id, d.name, '', id === difficulty, setDifficulty);
+  Object.keys(DIFFICULTIES).forEach((id, level) => {
+    // A row of three dots under each name, filling up with difficulty.
+    const dots = document.createElement('span');
+    dots.className = 'dots';
+    dots.setAttribute('aria-hidden', 'true');
+    dots.innerHTML = [1, 2, 3].map(n => `<i${n <= level ? ' class="on"' : ''}></i>`).join('');
+    addChoice('difficulty', id, DIFFICULTIES[id].name, dots, id === difficulty, setDifficulty);
+  });
   for (const [id, m] of Object.entries(MAZES)) {
     m.preview = document.createElement('canvas');
     m.preview.width = COLS * 4;
