@@ -146,7 +146,7 @@ h3 { margin: 20px 0 4px; font-size: 14px; text-align: left; }
 #startBtn:hover { filter: brightness(1.1); }
 fieldset { margin: 16px 0 0; padding: 0; border: 0; display: grid; gap: 8px; }
 #themes { grid-template-columns: repeat(4, 1fr); }
-#burrowChoice, #steering { grid-template-columns: repeat(2, 1fr); }
+#burrowChoice { grid-template-columns: repeat(2, 1fr); }
 #difficulty { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #difficulty label { gap: 4px; padding: 8px 2px 7px; }
 .dots { order: 1; display: flex; gap: 4px; }   /* under the name */
@@ -174,7 +174,6 @@ fieldset canvas { width: 57px; height: 63px; border-radius: 4px; }
 
 /* Keep a finger-sized tap area on touch screens. */
 @media (pointer: coarse) {
-  #steering { display: none; }
   .icon { width: 44px; height: 44px; }
 }
 

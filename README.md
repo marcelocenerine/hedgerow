@@ -10,7 +10,7 @@ A maze-chase game for the web browser. Guide a hedgehog through a moonlit hedge 
 
 ## Controls
 
-| Action | Keys | Mouse steering | Touch |
+| Action | Keys | Mouse | Touch |
 |---|---|---|---|
 | Move | Arrows or WASD | Point just ahead of the hedgehog | Swipe |
 | Drop an apple | Space or Enter | Click | Tap the maze |
@@ -18,7 +18,7 @@ A maze-chase game for the web browser. Guide a hedgehog through a moonlit hedge 
 | Music on/off | N | Music button | Music button |
 | Mute everything | M | Speaker button | Speaker button |
 
-Choose between keys and mouse steering in Garden settings on the start screen.
+Keys and mouse both work: whichever you used last steers.
 
 ## The hunters
 

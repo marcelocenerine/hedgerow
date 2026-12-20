@@ -476,8 +476,9 @@ function turnAround(e) {
 // Mouse steering: the hedgehog only moves while the pointer is over a tile within mouse.reach steps.
 // A reach above one lets the pointer stay ahead, so running feels smooth.
 const MOUSE_HOVER = 0.85;  // how close to a tile's centre counts as being over it, in tiles
-const mouse = { on: false, active: false, x: 0, y: 0, reach: 3 };   // x and y are in tiles
-const mouseSteers = () => mouse.on && mouse.active;
+// Keys and the mouse both work: whichever was used last steers. The mouse takes over only when it moves near the hedgehog.
+const mouse = { active: false, x: 0, y: 0, reach: 3 };   // x and y are in tiles
+const mouseSteers = () => mouse.active;
 const mouseGap = (x, y) => Math.hypot(x - mouse.x, y - mouse.y);
 
 /** Directions the hedgehog could step in from a tile, including into an open burrow. */
@@ -744,7 +745,7 @@ const TIP_TIME = 3.6;
 let tip = null;   // { kind, at: () => tile or null, life }
 const tipsSeen = new Set((recall('tips', '') || '').split(',').filter(Boolean));
 const appleTip = () => (touchScreen.matches ? 'Tap the maze to drop one and distract them'
-  : mouse.on ? 'Click to drop one and distract them' : 'Press Space to drop one and distract them');
+  : 'Press Space or click to drop one and distract them');
 const TIPS = {
   moonflower: ['Moonflower', () => 'Curl up and knock hunters away'],
   sunflower: ['Sunflower', () => 'Run much faster for a while'],
@@ -1873,14 +1874,12 @@ function showView(name, focus = true) {
 /** One line under the settings button, so the current choices show without opening it. */
 function showSettingsSummary() {
   const parts = [theme.name, mazeId === 'random' ? 'New nightly maze' : `${MAZES[mazeId].name} maze`, `Burrows ${burrowsOn ? 'on' : 'off'}`];
-  if (mouse.on && !touchScreen.matches) parts.push('Mouse steering');
   $('settingsSummary').textContent = parts.join(' · ');
 }
 
 function showHowToPlay() {
   $('controls').textContent = touchScreen.matches ? 'Swipe to move. Tap the maze to drop an apple.'
-    : mouse.on ? 'Point just ahead of the hedgehog to move it. Click to drop an apple.'
-    : 'Use the arrow keys or WASD to move. Press Space to drop an apple.';
+    : 'Use the arrow keys or WASD to move, or point just ahead of the hedgehog with the mouse. Press Space or click to drop an apple.';
   document.querySelector('#howView .keys').hidden = touchScreen.matches;
   paintHelpPictures();
   $('tipsBtn').textContent = 'Show item tips again';
@@ -2003,12 +2002,6 @@ function setDifficulty(id) {
   updateHud();
 }
 
-function setSteering(choice) {
-  mouse.on = choice === 'mouse';
-  mouse.active = mouse.on;
-  remember('steering', choice);
-}
-
 function setBurrows(choice) {
   burrowsOn = choice === 'on';
   remember('burrows', choice);
@@ -2033,10 +2026,6 @@ function buildPickers() {
     const swatch = document.createElement('i');
     swatch.style.background = `linear-gradient(90deg, ${t.ui.soil} 34%, ${t.top} 34% 67%, ${t.ui.berry} 67%)`;
     addChoice('themes', id, t.name, swatch, id === themeId, setTheme);
-  }
-  mouse.on = recall('steering') === 'mouse';
-  for (const [id, name] of [['keys', 'Keys'], ['mouse', 'Mouse']]) {
-    addChoice('steering', id, name, '', mouse.on === (id === 'mouse'), setSteering);
   }
   burrowsOn = recall('burrows') !== 'off';
   for (const [id, name] of [['on', 'On'], ['off', 'Off']]) {
@@ -2128,7 +2117,7 @@ let swipe = null;
 const stageEl = $('stage');
 stageEl.addEventListener('pointerdown', e => {
   if (skipScene()) return;
-  if (mouse.on && e.pointerType === 'mouse') { dropApple(); return; }
+  if (e.pointerType === 'mouse') { dropApple(); return; }
   swipe = { x: e.clientX, y: e.clientY, tap: e.pointerType === 'touch' }; });
 stageEl.addEventListener('pointermove', e => {
   if (!swipe) return;
@@ -2138,11 +2127,11 @@ stageEl.addEventListener('pointermove', e => {
   swipe = { x: e.clientX, y: e.clientY, tap: false };
 });
 window.addEventListener('pointermove', e => {
-  if (!mouse.on || e.pointerType !== 'mouse') return;
+  if (e.pointerType !== 'mouse') return;
   const board = canvas.getBoundingClientRect();
   mouse.x = (e.clientX - board.left) / board.width * COLS - 0.5;
   mouse.y = (e.clientY - board.top) / board.height * ROWS - 0.5;
-  mouse.active = true;
+  if (mouse.active || (player && mouseGap(posX(player), posY(player)) <= mouse.reach)) mouse.active = true;
 });
 window.addEventListener('pointerup', () => {
   if (swipe?.tap) dropApple();   // a touch that never became a swipe
