@@ -390,11 +390,6 @@ const posY = e => e.cy + (e.dir ? e.dir.y * e.t : 0);
 function newGame() {
   score = 0; level = 1; lives = START_LIVES; best = Number(recall(bestKey())) || 0; apples = MAX_APPLES; nextLife = EXTRA_LIFE_EVERY;
   startLevel();
-  countEvent(`game-${difficulty}`, `Game started: ${rules().name}`);
-}
-
-function countEvent(path, title) {
-  try { window.goatcounter?.count?.({ path, title, event: true }); } catch {}
 }
 
 function startLevel() {
