@@ -1744,7 +1744,7 @@ function draw(time) {
       label(`The ${newcomer} arrives`, COLS * T / 2, 12.6 * T, 22);
     }
     // The night's title comes first and fades away before the numbers start.
-    if (countdown.why !== 'resume' && modeTime < countdown.lead) {
+    if (modeTime < countdown.lead) {
       const part = modeTime / countdown.lead;
       if (newcomer) {   // above the newcomer's portrait
         ctx.save();
@@ -1932,17 +1932,8 @@ function skipScene() {
 }
 function togglePause() {
   if (mode === 'paused') {
-    // Keep modeTime so a paused countdown resumes where it stopped.
+    // Pick up exactly where it stopped, a countdown included.
     const t = modeTime;
-    if (pausedFrom === 'play') {
-      // A short countdown back into the game, so nobody is caught while finding the keys.
-      reopening = false;
-      newcomer = null;
-      countdown = { from: 2, lead: 0.2, why: 'resume' };
-      lastBeat = -1;
-      setMode('ready');
-      return;
-    }
     setMode(pausedFrom);
     modeTime = t;
   } else if (['ready', 'play', 'caught', 'clear'].includes(mode)) {
