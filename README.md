@@ -42,8 +42,8 @@ The sunflower, magnet and dandelion take turns, and each stays for only 7 second
 
 | Level | Hunters | What to expect |
 |---|---|---|
-| **Stroll** | None | Gather in peace, with nothing to lose |
-| **Easy** | 1, then 2 from night 3 | Slow hunters, longer moonflowers and five lives |
+| **Stroll** | None | Gather in peace; no best score is kept |
+| **Easy** | 1, then 2 from night 3 | Slow hunters and longer moonflowers |
 | **Normal** | 2, with another on nights 3 and 5 | Hunters get quicker every night |
 | **Hard** | All 4 from the start | Quick hunters that rarely rest, and shorter moonflowers |
 | **Custom** | 0 to 4, your choice | The same number every night |

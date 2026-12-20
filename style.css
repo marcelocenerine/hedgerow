@@ -47,7 +47,6 @@ body {
 .night { display: flex; align-items: center; gap: 7px; font-size: 15px; }
 .night svg { width: 19px; height: 19px; fill: var(--moon); }
 #lives, #apples { display: flex; align-items: center; gap: 5px; }
-#lives[hidden], #apples[hidden] { display: none; }
 #lives svg { width: 28px; height: 18px; }
 #apples { color: var(--apple); }
 #apples svg { width: 16px; height: 18px; }
