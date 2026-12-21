@@ -33,6 +33,7 @@ Keys and mouse both work: whichever you used last steers.
 - **Sunflower:** run much faster for 5 seconds. Hunters can still catch you.
 - **Magnet:** nearby berries fly to you, even over hedges.
 - **Dandelion:** its seeds send nearby hunters to sleep.
+- **Beetle:** turns up after you lose a life, more often the fewer lives you have. Catch it to get a life back, up to three.
 - **Apples:** drop one to distract the hunters. You start with three and find one more after each cleared garden, up to three.
 - **Burrows:** tunnel to the burrow with the same colour.
 

@@ -16,6 +16,8 @@ const EXTRA_LIFE_EVERY = 10000;
 const MAX_APPLES = 3;
 const PUFF_TIME = 3, PUFF_REACH = 6, SLEEP_TIME = 5;   // seconds seeds drift, how far in tiles, seconds hunters sleep
 const SPECIALS = ['sunflower', 'magnet', 'dandelion'];   // they take turns in this order
+// Once a life is lost, a beetle may come out instead to give it back, more likely the fewer lives are left.
+const BEETLE_CHANCE = { 1: 0.5, 2: 0.25 };   // by lives left
 const MAGNET_TIME = 6, MAGNET_REACH = 3.3, FLIGHT_TIME = 0.35;   // seconds of pull, reach in tiles, seconds a berry flies
 const CAUGHT_TIME = 1.7, ENDING_TIME = 3.8;            // seconds each scene lasts
 const BEAT = 0.6;                                      // seconds per number of the countdown
@@ -264,6 +266,7 @@ const sounds = {
   sun: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f * 1.03, 0.12, 'triangle', 0.09, i * 0.045)),
   dandelion: () => [784, 659, 523, 392].forEach((f, i) => tone(f, f * 0.97, 0.45, 'sine', 0.08, i * 0.16)),
   magnet: () => [196, 294, 392, 587].forEach((f, i) => tone(f, f * 1.12, 0.2, 'triangle', 0.09, i * 0.07)),
+  beetle: () => [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, f * 1.02, 0.16, 'sine', 0.09, i * 0.08)),
   burrow: () => tone(420, 110, 0.22, 'sine', 0.12),
   surface: () => tone(130, 480, 0.18, 'sine', 0.12),
   apple: () => tone(300, 140, 0.16, 'sine', 0.12),
@@ -576,6 +579,10 @@ function playerArrived(p) {
       magnet = MAGNET_TIME;
       sounds.magnet();
       addScore(100, p.cx, p.cy - 0.5, 'Magnet');
+    } else if (kind === 'beetle') {
+      lives = Math.min(START_LIVES, lives + 1);
+      sounds.beetle();
+      addScore(100, p.cx, p.cy - 0.5, 'Extra life');
     } else if (kind === 'dandelion') {
       puff = { x: p.cx, y: p.cy, t: 0, touched: new Set() };
       sounds.dandelion();
@@ -751,6 +758,7 @@ const TIPS = {
   sunflower: ['Sunflower', () => 'Run much faster for a while'],
   magnet: ['Magnet', () => 'Berries nearby fly to you'],
   dandelion: ['Dandelion', () => 'Sends nearby hunters to sleep'],
+  beetle: ['Beetle', () => 'A tasty snack: catch it to get a life back'],
   burrow: ['Burrow', () => 'Come out of the one with the same colour'],
   apple: ['Hunter close by!', appleTip],
 };
@@ -840,9 +848,12 @@ function updateSpecial(dt) {
   });
   if (!spots.length) return;
   const k = spots[rand(spots.length)];
-  special = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE, kind: nextSpecial };
-  nextSpecial = SPECIALS[(SPECIALS.indexOf(nextSpecial) + 1) % SPECIALS.length];
-  if (nextSpecial === 'dandelion' && !hunters.length) nextSpecial = SPECIALS[0];   // nobody to send to sleep
+  const beetle = hunters.length > 0 && Math.random() < (BEETLE_CHANCE[lives] ?? 0);
+  special = { x: k % COLS, y: Math.floor(k / COLS), life: SUN_LIFE, kind: beetle ? 'beetle' : nextSpecial };
+  if (!beetle) {
+    nextSpecial = SPECIALS[(SPECIALS.indexOf(nextSpecial) + 1) % SPECIALS.length];
+    if (nextSpecial === 'dandelion' && !hunters.length) nextSpecial = SPECIALS[0];   // nobody to send to sleep
+  }
   specialWait = 5 + Math.random() * 4;
   sounds.sunUp();
 }
@@ -1061,6 +1072,55 @@ function drawBurrows(time) {
   }
 }
 
+/** A glowing beetle, legs busy; the ring runs down to show the time left. */
+function drawBeetle(time) {
+  ctx.save();
+  ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
+  ctx.fillStyle = 'rgb(120 240 150 / .22)';
+  ellipse(ctx, 0, 0, 19 + Math.sin(time * 6) * 1.5);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#5fd68a';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * special.life / SUN_LIFE);
+  ctx.stroke();
+  const grow = Math.min(1, (SUN_LIFE - special.life) * 4);
+  ctx.scale(grow, grow);
+  ctx.rotate(Math.sin(time * 1.7) * 0.35);
+  ctx.translate(Math.sin(time * 9) * 0.6, 1);
+  ctx.strokeStyle = '#1d2a1c';
+  ctx.lineWidth = 1.6;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const y = -3 + i * 4, kick = Math.sin(time * 14 + i * 2 + (side > 0 ? Math.PI : 0)) * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(side * 4, y);
+      ctx.lineTo(side * 8.5, y - 1.5 + kick);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(side * 1.5, -9);
+    ctx.quadraticCurveTo(side * 3, -13, side * 5.5, -13.5);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#1d2a1c';
+  ellipse(ctx, 0, -7.5, 3.4, 2.8);
+  ctx.fillStyle = '#16703f';
+  ellipse(ctx, 0, 1.5, 6.6, 8);
+  ctx.fillStyle = '#2fb36a';
+  ellipse(ctx, 0, 1.5, 5.4, 6.8);
+  ctx.strokeStyle = '#16703f';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(0, -5);
+  ctx.lineTo(0, 8.3);
+  ctx.stroke();
+  ctx.fillStyle = 'rgb(255 255 255 / .55)';
+  ellipse(ctx, -2.6, -1.2, 1.3, 2.4);
+  ellipse(ctx, 2.6, -1.2, 1.3, 2.4);
+  ctx.restore();
+}
+
 function drawMagnet(time) {
   ctx.save();
   ctx.translate((special.x + 0.5) * T, (special.y + 0.5) * T);
@@ -1232,6 +1292,7 @@ function drawItems(time) {
     ctx.restore();
   }
   if (special?.kind === 'magnet') drawMagnet(time);
+  else if (special?.kind === 'beetle') drawBeetle(time);
   else if (special?.kind === 'dandelion') drawDandelion(time);
   else if (special) {
     ctx.save();
@@ -1909,7 +1970,7 @@ function paintHelpPictures() {
       else {
         flowers = new Set(kind === 'moonflower' ? [key(0, 0)] : []);
         apple = kind === 'apple' ? { x: 0, y: 0 } : null;
-        special = ['sunflower', 'magnet', 'dandelion'].includes(kind) ? { x: 0, y: 0, life: SUN_LIFE - 0.3, kind } : null;
+        special = ['sunflower', 'magnet', 'dandelion', 'beetle'].includes(kind) ? { x: 0, y: 0, life: SUN_LIFE - 0.3, kind } : null;
         drawItems(0);
       }
     }
